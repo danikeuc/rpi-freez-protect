@@ -394,3 +394,78 @@ def test_database_change_after_inventory_aborts(tmp_path, monkeypatch):
     assert error.value.__cause__ is not None
     assert "changed" in str(error.value.__cause__).lower()
     assert not (usb / "capture").exists()
+
+
+def _profile_with_packages(tmp_path: Path, *, bad_example=False):
+    from tests.unit.test_recovery_pi_sources import _full_profile
+
+    root = _full_profile(tmp_path / "pi")
+    example = (b"\nexport FREEZE_PROTECT_ADMIN_TOKEN='local-admin-token'\n"
+               b"export FREEZE_PROTECT_DISPLAY_TOKEN='local-display-token'\n")
+    for venv in pi_capsule.PI_PACKAGE_VENVS.values():
+        site = root / venv.parent.parent.as_posix().lstrip("/") / "lib/python3.13/site-packages"
+        files = {
+            "freeze_protect/recovery/pi_capsule.py": Path(pi_capsule.__file__).read_bytes(),
+            "rpi_freeze_protect-1.4.0.dist-info/METADATA": b"Name: rpi-freeze-protect\n" + (
+                example.replace(b"local-admin-token", b"unreviewed-value") if bad_example else example
+            ),
+        }
+        rows = []
+        for name, raw in files.items():
+            dest = site / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).rstrip(b"=").decode()
+            rows.append((name, "sha256=" + digest, str(len(raw))))
+        rec = site / "rpi_freeze_protect-1.4.0.dist-info/RECORD"
+        with rec.open("w", newline="", encoding="utf-8") as stream:
+            csv.writer(stream).writerows(rows)
+    for name in ("rpi-freeze-protect/freeze-protect.db", "independent-light/independent-light.db"):
+        db = root / "var/lib" / name
+        db.unlink()
+        with sqlite3.connect(db) as connection:
+            connection.execute("CREATE TABLE state (value TEXT)")
+        connection.close()
+    return root
+
+
+def test_full_profile_reviews_and_exports_both_installed_packages(tmp_path, monkeypatch):
+    from freeze_protect.recovery.pi_import import _outer
+
+    root = _profile_with_packages(tmp_path)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    source_map = pi_capsule.PI_SOURCES
+    review = pi_capsule.prepare_public_review(root, scratch / "review", _source_map=source_map)
+    document = json.loads(review.read_bytes())
+    assert not document["approved"]
+    package_names = {a["path"] for a in document["artifacts"] if a["path"].endswith(".tar")}
+    assert package_names == {"pi_freeze/hub/installed-package.tar", "pi_light/light_controller/installed-package.tar"}
+    document.update(approved=True, reviewed_by="fixture")
+    review.write_bytes(canonical_json(document))
+
+    def encrypt(source, output, age_exe, *, bindings):
+        paths = {row["source"] for row in json.loads((source / "restore-map.json").read_bytes())}
+        assert "/etc/freeze-protect/paired-gpio.env" in paths
+        assert "/etc/nginx/sites-available/light-dial.conf" in paths
+        assert any(p.endswith(".so") for p in paths)
+        assert not any(p.endswith(("commissioned", "migration-approved")) for p in paths)
+        output.write_bytes(b"fixture-encrypted")
+
+    monkeypatch.setattr(pi_capsule, "encrypt_private", encrypt)
+    capsule = pi_capsule.capture_pi(root, scratch, tmp_path / "usb", Path("age"),
+                                    _source_map=source_map, public_review=review)
+    index, _, _ = _outer(capsule)
+    assert index["incomplete_functions"] == ["light"]
+    checked = json.loads((review.parent / "source-map.json").read_bytes())
+    for component, kind in (("pi_light", "light_controller"), ("pi_freeze", "hub")):
+        restore = capsule / "public" / component / kind / "public-restore-map.json"
+        assert json.loads(restore.read_bytes()) == [r for r in checked if r["component_id"] == component]
+    assert not any(b"SECRET_CANARY" in p.read_bytes() for p in capsule.rglob("*") if p.is_file())
+
+
+def test_changed_package_example_is_never_public(tmp_path):
+    root = _profile_with_packages(tmp_path, bad_example=True)
+    with pytest.raises(ValueError, match="private classification"):
+        pi_capsule.prepare_public_review(root, tmp_path / "review", _source_map=pi_capsule.PI_SOURCES)
+    assert not (tmp_path / "review").exists()

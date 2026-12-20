@@ -28,15 +28,32 @@ outside OneDrive and the bundle, with access restricted to the current user.
 Temporary decrypted bytes stay there and are removed after verification.
 
 Explicit mode uses a JSON file whose top level maps every selected component
-ID to exactly `label` and `hardware_model` strings. For example, a Light-only
-selection can use:
+ID to exactly `label` and `hardware_model` strings. Use the schema version in
+the signed manifest. Replace each example model with its exact signed value.
+
+**Light, schema v1** uses only the Pi target.
 
 ```json
 {"pi_light":{"label":"replacement-pi","hardware_model":"Pi 4"}}
 ```
 
+**Light, schema v2** requires two distinct targets. A Pi capture alone
+offers only `freeze` and leaves Light incomplete. The signed bundle must
+already include the independently captured adapter VM and list `light`.
+Adding a target cannot supply a missing component.
+
+```json
+{
+  "pi_light": {"label": "replacement-pi", "hardware_model": "Pi 4"},
+  "camera_adapter_vm": {"label": "replacement-vm", "hardware_model": "Linux VM"}
+}
+```
+
+Save the applicable object as `targets.json`. The v2 selection includes
+private material and requires both the age executable and encrypted scratch.
+
 ```powershell
-recovery-installer --bundle C:\recovery\downloaded-bundle --trusted-key C:\trust\recovery.pub --output C:\recovery\prepared-light --functions light --targets C:\recovery\targets.json
+recovery-installer --bundle C:\recovery\downloaded-bundle --trusted-key C:\trust\recovery.pub --output C:\recovery\prepared-light --functions light --targets C:\recovery\targets.json --age C:\tools\age.exe --scratch C:\EncryptedRecoveryScratch
 ```
 
 Use `--functions freeze,light,roon` for any captured subset and

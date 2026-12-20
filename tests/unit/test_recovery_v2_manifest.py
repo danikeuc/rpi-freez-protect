@@ -182,3 +182,39 @@ def test_private_archive_plaintext_stays_inside_selected_scratch(tmp_path, monke
     assert verify_private(archive, Path("fixture-age"), temporary_root=private.parent) == frozenset()
     assert len(observed) == 2
     assert all(path.is_relative_to(private.parent) for path in observed)
+
+
+def test_windows_light_examples_match_the_signed_selection_rules(tmp_path):
+    import re
+
+    from freeze_protect.recovery.install_cli import _parse_targets
+    from freeze_protect.recovery.install_runbook import render_instructions
+    from freeze_protect.recovery.verify import VerifiedBundle
+
+    guide = Path(__file__).parents[2] / "deployment/recovery-installer/README.md"
+    examples = re.findall(r"```json\n(.*?)\n```", guide.read_text(encoding="utf-8"), flags=re.DOTALL)
+    v1, v2 = examples
+    path = tmp_path / "targets.json"
+    path.write_text(v1, encoding="utf-8")
+    initial = _parse_targets(path)
+    root, _, trusted = make_install_bundle(tmp_path / "bundle", functions=("light",), include_gen4=False)
+    assert len(build_install_plan(verify_bundle(root, trusted), ("light",), initial).components) == 1
+
+    draft = _draft(functions=("freeze", "light"))
+    vm = _component("camera_adapter_vm", ("camera_adapter",), ("adapter_environment",))
+    vm.update(device_id="adapter-vm", hardware_model="Linux VM")
+    draft["components"].append(vm)
+    draft["artifacts"].append(_artifact("camera_adapter_vm", "camera_adapter", "public"))
+    parsed = manifest.parse_manifest(manifest.canonical_json(_manifest_from_draft(draft)))
+    manifest.validate_selection(parsed)
+    (tmp_path / "receipts").mkdir()
+    fixture = VerifiedBundle(tmp_path, parsed, trusted, SHA)
+    with pytest.raises(ValueError, match="target descriptions"):
+        build_install_plan(fixture, ("light",), initial)
+    path.write_text(v2, encoding="utf-8")
+    plan = build_install_plan(fixture, ("light",), _parse_targets(path))
+    assert {row["id"] for row in plan.components} == {"pi_light", "camera_adapter_vm"}
+    assert "adapter_environment" in plan.private_kinds
+    instructions = render_instructions(plan)
+    assert "light-dial.conf" in instructions and "Camera adapter VM" in instructions
+    assert "35-time-ready.conf" in instructions and "commissioned" in instructions

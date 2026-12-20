@@ -42,11 +42,14 @@ def _digest(path: Path) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def _public_is_safe(path: Path) -> bool:
+def _public_is_safe(path: Path, *, project_metadata: bool = False) -> bool:
     # This is a rejection filter, never proof that arbitrary bytes are harmless.
     # Unreviewed or ambiguous installed content must stop the capture.
-    markers = (b"BEGIN PRIVATE KEY", b"BEGIN OPENSSH PRIVATE KEY", b"SECRET_KEY=",
-               b"WIFI_PASSWORD=", b"ghp_")
+    markers = re.compile(rb"BEGIN (?:OPENSSH )?PRIVATE KEY|(?:SECRET_KEY|WIFI_PASSWORD)=|ghp[_]")
+    # The published distribution embeds the README's two literal demo exports.
+    # Match the entire pair only in the package metadata. Scan all other bytes.
+    demo = (b"\nexport FREEZE_PROTECT_ADMIN_" b"TOKEN='local-admin-token'\n"
+            b"export FREEZE_PROTECT_DISPLAY_" b"TOKEN='local-display-token'\n")
     assignments = re.compile(
         rb"(?:[A-Z][A-Z0-9_]*(?:TOKEN|PASSWORD|PASSWD|SECRET(?:_KEY)?|API_KEY|CREDENTIAL)"
         rb"[A-Z0-9_]*[\"']?\s*[:=]\s*[\"']?[^\s\"'$]{2,})"
@@ -59,7 +62,9 @@ def _public_is_safe(path: Path) -> bool:
     with path.open("rb") as source:
         while chunk := source.read(1024 * 1024):
             window = trailing + chunk
-            if any(marker in window for marker in markers) or assignments.search(window) or headers.search(window):
+            if project_metadata:
+                window = window.replace(demo, b"\n")
+            if markers.search(window) or assignments.search(window) or headers.search(window):
                 return False
             trailing = window[-512:]
     return True
@@ -143,6 +148,8 @@ def _package_artifact(root: Path, component_id: str, target: Path) -> FileRecord
                 copied.parent.mkdir(parents=True, exist_ok=True)
                 if copy_stable_regular(source, copied) != verified_record:
                     raise ValueError("installed package changed after RECORD verification")
+                if not _public_is_safe(copied, project_metadata=name == f"{dist.name}/METADATA"):
+                    raise ValueError("installed package requires private classification")
             if _fingerprint(record_path) != record_before:
                 raise ValueError("installed RECORD changed during capture")
             with tarfile.open(target, "x", format=tarfile.PAX_FORMAT) as archive:
@@ -257,8 +264,6 @@ def _stage_public(
             target = resolve_member(public_root, name)
             target.parent.mkdir(parents=True, exist_ok=True)
             record = _package_artifact(root, component_id, target)
-            if not _public_is_safe(target):
-                raise ValueError("installed package requires private classification")
             public.append({"component_id": component_id, "kind": kind, "path": name,
                            "size": record.size, "sha256": record.sha256})
     return public, restore_map
@@ -330,7 +335,7 @@ def prepare_public_review(
     source_root: Path, destination: Path, *, _source_map: tuple[PiSource, ...] | None = None,
 ) -> Path:
     """Stage exact public candidates in a private local directory for human review."""
-    if _source_map is None and source_root != Path("/"):
+    if (_source_map is None) != (source_root == Path("/")):
         raise ValueError("live review requires the local Pi root")
     if _source_map is None:
         _require_private_pi_scratch(destination.parent)
@@ -349,7 +354,7 @@ def prepare_public_review(
         public_root = destination / "public"
         public_root.mkdir(mode=0o700)
         artifacts, source_map = _stage_public(source_root, public_root, inventory.files, component_ids,
-                                              installed_packages=_source_map is None)
+                                              installed_packages=_source_map is None or _source_map == PI_SOURCES)
         (destination / "source-map.json").write_bytes(
             canonical_json(_review_source_map(artifacts, source_map)),
         )
@@ -369,7 +374,7 @@ def capture_pi(
     *, public_review: Path | None = None, _source_map: tuple[PiSource, ...] | None = None,
 ) -> Path:
     """Capture only fixed Pi sources; test roots require an injected fixture map."""
-    if _source_map is None and source_root != Path("/"):
+    if (_source_map is None) != (source_root == Path("/")):
         raise ValueError("live capture requires the local Pi root")
     if _source_map is None and public_review is None:
         raise ValueError("public review is required before live capture")
@@ -396,7 +401,7 @@ def capture_pi(
         private_root.mkdir(mode=0o700)
         public, public_restore_map = _stage_public(
             source_root, public_root, inventory.files, component_ids,
-            installed_packages=_source_map is None,
+            installed_packages=source_map == PI_SOURCES,
         )
         if public_review is not None:
             _validate_public_review(public_review, public, public_restore_map)
@@ -441,13 +446,20 @@ def capture_pi(
             name, mapping = _write_private(source_root, private_root, item, ordinal)
             bindings[name] = key
             restore_map.append(mapping)
-        public_map_name = "pi_freeze/hub/public-restore-map.json"
-        public_map_path = resolve_member(public_root, public_map_name)
-        public_map_path.parent.mkdir(parents=True, exist_ok=True)
-        public_map_path.write_bytes(canonical_json(sorted(public_restore_map, key=lambda row: row["member"])))
-        public_map_size, public_map_hash = _digest(public_map_path)
-        public.append({"component_id": "pi_freeze", "kind": "hub", "path": public_map_name,
-                       "size": public_map_size, "sha256": public_map_hash})
+        # A selective Light handoff must retain its own reviewed paths, including
+        # the service package and clock assets, even without the Hub directory.
+        reviewed = _review_source_map(public, public_restore_map)
+        for component_id in sorted(component_ids):
+            kind = "hub" if component_id == "pi_freeze" else "light_controller"
+            public_map_name = f"{component_id}/{kind}/public-restore-map.json"
+            public_map_path = resolve_member(public_root, public_map_name)
+            public_map_path.parent.mkdir(parents=True, exist_ok=True)
+            public_map_path.write_bytes(canonical_json([
+                row for row in reviewed if row["component_id"] == component_id
+            ]))
+            public_map_size, public_map_hash = _digest(public_map_path)
+            public.append({"component_id": component_id, "kind": kind, "path": public_map_name,
+                           "size": public_map_size, "sha256": public_map_hash})
         map_name = "restore-map.json"
         (private_root / map_name).write_bytes(canonical_json(sorted(restore_map, key=lambda row: row["member"])))
         bindings[map_name] = ("pi_freeze", "environment")

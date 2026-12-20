@@ -67,3 +67,11 @@ def test_instructions_contain_no_live_write_or_supply_commands(tmp_path: Path) -
     assert "ne pomeni" in text.lower()
     assert not re.search(r"(?im)^\s*(ssh|esptool|docker|curl|gpioset)\b", text)
     assert "samodejnega predvajanja" in text
+
+
+def test_replacement_does_not_inherit_approval_or_skip_readiness(tmp_path):
+    text = render_instructions(_plan(tmp_path / "bundle", ("freeze",)))
+    for required in ("30-node-red-readiness.conf", "35-time-ready.conf", "40-paired-gpio.conf",
+                     "gpiod 2.3.0", "Restart=no", "paired-gpio-migration-approved"):
+        assert required in text
+    assert "light-dial.conf" not in text

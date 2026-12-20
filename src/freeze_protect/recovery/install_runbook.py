@@ -14,6 +14,11 @@ _CHECKLISTS: dict[str, tuple[str, tuple[str, ...]]] = {
             "24 V napajanje ventilov naj ostane odklopljeno; zahtevano stanje je DRAIN.",
             "Na zaupanja vredni lokalni konzoli preveri identiteto novega Pi-ja, model in izvorne artefakte.",
             "GPIO 26/20 sta sklopljen par; ukazi, odcitki in fizicni polozaj ventilov so loceni dokazi.",
+            ("Preveri enote Hub, parni GPIO in uro ter 30-node-red-readiness.conf, 35-time-ready.conf in "
+            "40-paired-gpio.conf. Preveri efektivni Restart=no za parni gonilnik."),
+            ("Loceno preveri Python 3.13, gpiod 2.3.0, paired-gpio.env in kontrolne vsote gonilnika. "
+            "Zajem ne nadomesti namestitve prevedenega modula za pravi sistem."),
+            "Ne prenesi paired-gpio-migration-approved. Nadomestna naprava zahteva novo odobritev.",
             "Obnovo, storitve in preizkus izvedi samo po loceno odobrenem komisijskem postopku; ob napaki ustavi korak.",
         ),
     ),
@@ -22,6 +27,8 @@ _CHECKLISTS: dict[str, tuple[str, tuple[str, ...]]] = {
         (
             "Breme luci naj ostane odklopljeno; zahtevano stanje je OFF.",
             "Na lokalni konzoli preveri model Pi-ja, kontroler, gonilnik in integracijo kamere.",
+            ("Preveri uro in 35-time-ready.conf ter loceni poti light-camera.conf in zasebni light-dial.conf. "
+            "Ne prenesi oznake commissioned. Pred vklopom je potrebna nova odobritev."),
             "Elektricno in fizicno delovanje luci zahtevata locen omejen preizkus ter dokazilo.",
         ),
     ),

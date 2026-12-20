@@ -6,6 +6,27 @@ sintetičnih datotekah; ne pomeni, da je bila dejanska naprava zajeta ali
 obnovljena. Nadaljnje pečatenje in oblačni koraki so v
 [navodilih za obnovitveni paket](../recovery-bundle/README.md).
 
+## Profil za zajem in obnovo
+
+Zajem pričakuje celoten pregledani profil Pi 4. Vsak dodatek mora imeti
+pravo ime, vsebino in lastnika. Lokalni systemd mora uporabljati prav te
+datoteke brez čakajočega ponovnega nalaganja. Če kakšna manjka ali se
+razlikuje, zajem ustavi. Dodatkov zaradi zajema ne odstranjuj.
+
+| Sklop | Kaj preveriti na nadomestni napravi pred ločenim prevzemom |
+| --- | --- |
+| Hub | Osnovno enoto, `30-node-red-readiness.conf`, `35-time-ready.conf` in prehod `freeze-protect-display.conf`. |
+| Parni GPIO | Enoto z `40-paired-gpio.conf`, `Restart=no`, okolje `paired-gpio.env`, Python 3.13 in `gpiod 2.3.0`. Zasebni arhiv hrani opis okolja, metapodatke in preverjene module. Interpreter in združljivo okolje je treba pripraviti ločeno. |
+| Luč | Krmilnik z `35-time-ready.conf`, gonilnik brez dodatkov, javni prehod `light-camera.conf` in zasebni `light-dial.conf`. Ločen adapter kamere na VM zahteva lasten zajem. |
+| Skupna ura | Primerjaj `freeze-protect-time-ready.service` in pripadajočo skripto pri obeh komponentah. Pri skupni obnovi se morata kopiji ujemati. |
+
+Vsaka komponenta ima svoj `public-restore-map.json`, vključno s potjo do
+izvornega okolja za `installed-package.tar`. Zasebne poti ostanejo v
+šifriranem seznamu `restore-map.json`. Primerjaj vsebino in kontrolne vsote
+z odobrenimi viri. Samo ujemanje z lokalnim `RECORD` ne potrjuje izvora kode.
+Oznaki `paired-gpio-migration-approved` in `commissioned` se ne prenašata.
+Vsaka nadomestna naprava potrebuje svojo odobritev in nov zapis preverjanja.
+
 ## Pred dejanskim zajemom
 
 Skrbnik na sami Pi konzoli preveri identiteto Raspberry Pi 4 Model B,

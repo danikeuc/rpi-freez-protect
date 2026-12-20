@@ -96,4 +96,14 @@ jobs:
       - name: Interactive fixture encryption and wrong-passphrase rejection
         env:
           PYTHONPATH: src
-        run: python -m pytest -q tests/integration/test_recovery_crypto_pty.py
+        run: |
+          test -x "$RECOVERY_AGE_TEST_BIN"
+          python -m pytest -q tests/integration/test_recovery_crypto_pty.py --junitxml="$RUNNER_TEMP/age.xml"
+          python - "$RUNNER_TEMP/age.xml" <<'PYTHON'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          if not any(case.get("name") == "test_age_round_trip_and_wrong_passphrase"
+                     and case.find("skipped") is None for case in cases):
+              raise SystemExit("Required age PTY test did not run")
+          PYTHON
