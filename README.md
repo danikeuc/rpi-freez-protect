@@ -1,6 +1,6 @@
 # RPi Freeze Protect
 
-Pi release: [v1.2.0 — weather assistance and verified DRAIN recovery](docs/releases/v1.2.0.md).
+Pi release: [v1.4.0 — independent light and controller reliability](docs/releases/v1.4.0.md).
 
 RPi Freeze Protect is the Raspberry Pi safety controller for an outdoor shower.
 It owns one paired two-valve actuator, keeps the default state at `DRAIN`, and
@@ -22,9 +22,11 @@ that still require physical confirmation.
 | `DRAIN` (`0` on the dial) | high / relay released | high / relay released | `Tuš` to `Izpust` |
 | `SUPPLY` (`1` on the dial) | low / relay energized | low / relay energized | `Dovod` to `Tuš` |
 
-`DRAIN` is the requested safe state. The paired GPIO daemon is the only GPIO
-writer and gives every accepted `SUPPLY` a 60-second lease that the Hub must
-renew. Loss of renewal requests paired `DRAIN`. A failed DRAIN remains pending
+`DRAIN` is the requested safe state. The paired GPIO daemon is the only
+writer of GPIO26/20 and gives every accepted `SUPPLY` a 60-second lease that the Hub must
+renew. While the daemon runs, loss of renewal requests paired `DRAIN`.
+A stalled or stopped daemon cannot enforce its own deadline.
+A failed DRAIN remains pending
 and is retried until both outputs verify high. Mixed GPIO states and
 single-valve commands are illegal.
 
@@ -33,13 +35,10 @@ contacts, valve movement or the plumbing path.
 
 ## Active installation
 
-The active display is a Waveshare ESP32-S3 Knob 1.8-inch dial. It switches
-between two independent functions:
-
-- **Valve:** trusted-LAN display API to this Pi controller.
-- **Roon:** separate integration in
-  [`roon-knob`](https://github.com/danikeuc/roon-knob) and
-  [`roon-control`](https://github.com/danikeuc/roon-control).
+The active display is a Waveshare ESP32-S3 Knob 1.8-inch dial. Its shower, light and Roon paths have separate authority and credentials.
+See the [system diagram](docs/ARCHITECTURE.md) and the companion
+[Dial](https://github.com/danikeuc/roon-knob) and
+[bridge](https://github.com/danikeuc/roon-control) repositories.
 
 The Pi path is:
 
@@ -58,8 +57,8 @@ display token.
   temperature cannot start it.
 - `weather_assisted` is opt-in, with disabled saved preference by default.
   Five warm local dates can permit AUTO; a durable STOP and bounded manual
-  deadline remain authoritative. The recorded installation uses this mode with
-  `USER_OFF` / `DRAIN`. See [weather operation](docs/operations/weather-assisted-shower.md).
+  deadline remain authoritative. A forecast-based DRAIN may
+  return to AUTO without another START. Verify USER_OFF separately. See [weather operation](docs/operations/weather-assisted-shower.md).
 - `automatic` is a separately commissioned legacy/future mode. Missing, stale,
   invalid or unsafe sensor/forecast inputs keep that mode at `DRAIN`.
 
@@ -67,7 +66,7 @@ The PT100/MAX31865 reader on SPI0 CE0 and the seven-day Open-Meteo policy remain
 implemented for `automatic`. DS18B20 support is rollback code only.
 
 The authenticated display status also reports informational pipe telemetry in
-every mode. In `manual_timed` and `safe_drain`, a single display sampler reads
+every mode. In `manual_timed`, `weather_assisted` and `safe_drain`, a single display sampler reads
 the sensor every five seconds; in `automatic`, the display uses the reading
 already owned by `ControlService`. These readers never run together. Telemetry
 does not control valves or the timed shower, and this feature does not commission
@@ -76,11 +75,12 @@ automatic-mode commissioning is complete.
 
 ## Display API
 
-The candidate Nginx configuration exposes these exact paths on the trusted LAN
-(display token, or distinct restricted weather token for settings):
+The versioned Nginx configuration exposes these exact paths on the trusted LAN
+(display token, or distinct restricted weather token for settings/history):
 
 ```text
 GET  /api/v1/display/status
+GET  /api/v1/display/history
 POST /api/v1/display/actions/timed-shower
 POST /api/v1/display/actions/drain
 GET/PUT /api/v1/display/weather-settings
@@ -126,6 +126,15 @@ diagnostics remain administrator-only and are not part of display status.
 `command` is the accepted logical command, not physical position. The Hub and
 Node-RED control route stay loopback-only.
 
+## Independent light implementation
+
+The [installation receipt](docs/evidence/2026-10-15-light-runtime-activation.md)
+records a dedicated GPIO21 controller and a VM Protect MCP adapter.
+Camera events reach the light controller directly through TLS port 8443.
+The separate Dial light gateway uses 8082. Node-RED lighting templates are
+inactive alternatives. See the [release notes](docs/releases/v1.4.0.md).
+Relay/LED observation does not establish lamp or valve acceptance.
+
 ## Development
 
 Python 3.12 is required:
@@ -170,14 +179,15 @@ uvicorn freeze_protect.main:app --host 127.0.0.1 --port 8000
 | [deployment/WORKSTATION_CODEX_COMMISSIONING.md](deployment/WORKSTATION_CODEX_COMMISSIONING.md) | Restricted workstation-to-Pi access and handoff |
 | [deployment/CROWPANEL_COMMISSIONING.md](deployment/CROWPANEL_COMMISSIONING.md) | Superseded CrowPanel procedure retained for history |
 
-Files below `docs/superpowers/specs/` and `docs/superpowers/plans/` record design
-and implementation history. They are not current runbooks.
+Files below `docs/superpowers/specs/` and `docs/superpowers/plans/` contain dated
+designs/plans; their status distinguishes historical and future work. They do
+not themselves establish deployment or replace current runbooks.
 
 ## Secret and network boundary
 
 - Keep admin, display and Node-RED tokens independent and outside Git.
 - Never commit `firmware/crowpanel/include/secrets.h`.
-- Do not expose ports 8000, 1880 or 8081 to the internet.
+- Do not expose ports 8000, 8002, 1880, 8081, 8082 or 8443 to the internet.
 - Do not restore the legacy unauthenticated Node-RED trigger flow.
 - Keep 24 V disconnected until the applicable commissioning gate explicitly
   authorizes a bounded physical test.

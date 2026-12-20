@@ -1,22 +1,33 @@
 # System architecture
 
-This document describes the active `manual_timed` installation. For dated proof
-of what has been observed, use [PROJECT_STATE.md](PROJECT_STATE.md). Source code,
-deployed processes, GPIO levels and physical valve position are separate facts.
+This diagram shows the v1.4.0 control paths and dated installation topology. The
+[deployment ledger](PROJECT_STATE.md) records dated observations. A release
+tag, the Pi checkout, a running package, an output level and a valve position
+are separate evidence. Use the current scoped diagnostics for operating state.
 
 ## Active control path
 
 ```mermaid
-flowchart LR
-    K[Waveshare ESP32-S3 dial] -->|display token, trusted LAN| N[Nginx :8081]
-    N -->|three allowed display routes| H[Hub 127.0.0.1:8000]
-    H -->|X-Hub-Token| R[Node-RED 127.0.0.1:1880]
-    R -->|fixed Unix socket command| D[paired GPIO daemon]
-    D -->|one masked write| G[BCM 26 + BCM 20]
-    K -->|separate Roon protocol| RC[roon-control]
+flowchart TD
+    K["Waveshare ESP32-S3 dial"] --> N["Shower gateway 8081"]
+    N --> H["Hub 8000 · SQLite"]
+    W["Open-Meteo · 5 local minima"] --> H
+    P["PT100 via MAX31865"] -->|telemetry in weather_assisted| H
+    H --> R["Node-RED 1880"]
+    R -->|fixed client and Unix socket| D["Paired daemon · 60 s lease"]
+    D --> G["BCM 26 and 20"]
+    G -. physical evidence required .-> V["Relay contacts and both valves"]
+    K --> L["Light gateway 8082"]
+    U["UniFi Protect"] --> M["VM · Protect MCP adapter"]
+    M --> T["Camera-only TLS 8443"]
+    T --> C["Light controller 8002 · SQLite"]
+    L --> C
+    C --> E["Light executor · BCM 21"]
+    E -. load evidence required .-> B["Lamp"]
+    K --> RC["Roon bridge · separate media path"]
 ```
 
-The Waveshare dial switches between valve and Roon pages locally. The Roon path
+The Waveshare dial switches between shower, Roon and, on compatible configurations, light pages. The Roon path
 is implemented in the separate
 [`roon-knob`](https://github.com/danikeuc/roon-knob) and
 [`roon-control`](https://github.com/danikeuc/roon-control) repositories. It has
@@ -26,11 +37,11 @@ no authority over the Pi relay daemon.
 
 | Component | Owns | Interface and exposure | Failure behavior |
 | --- | --- | --- | --- |
-| Waveshare dial | User interaction and displayed Hub status | `GET` status and bodyless `POST` actions through trusted-LAN Nginx | Shows unavailable/unknown and disables valve action when status is unavailable |
-| Nginx | LAN gateway allowlist | Port `8081`; exactly three display routes | Rejects every other route; the Hub and Node-RED remain loopback-only |
-| Hub | Operating mode, 600-second timer, policy, audit state | FastAPI on `127.0.0.1:8000`; separate admin/display/Node-RED tokens | Requests `DRAIN` on startup, expiry and command failure |
+| Waveshare dial | User interaction and displayed Hub status | Status/history reads and authenticated revision-bound actions through trusted-LAN Nginx | Shows unavailable/unknown and disables valve action when status is unavailable |
+| Nginx | LAN gateway allowlist | Port `8081`; seven exact display paths, including scoped weather settings/history | Rejects every other route; the Hub and Node-RED remain loopback-only |
+| Hub | Operating mode, 60-600-second manual timing, weather policy, audit/history state | FastAPI on `127.0.0.1:8000`; separate admin/display/Node-RED tokens | Requests `DRAIN` on startup, expiry and command failure |
 | Node-RED | Authenticated translation to the fixed GPIO client | One loopback `POST` route; no policy timer and no individual GPIO nodes | Rejects invalid token/command and reports failures to the Hub |
-| Paired GPIO daemon | Sole GPIO writer and paired readback | Root-controlled Unix socket under `/run/freeze-protect` | Starts at high/high and expires an unrenewed `SUPPLY` lease within 60 seconds |
+| Paired GPIO daemon | Sole writer of GPIO26/20 and paired readback | Root-controlled Unix socket under `/run/freeze-protect` | Starts high/high, enforces a 60-second lease while running and retries unverified DRAIN |
 | Relays and valves | Electrical and hydraulic movement | BCM 26 and 20 drive separate active-low relay inputs | Physical result requires direct observation or position feedback |
 
 ## Operating modes
@@ -38,12 +49,26 @@ no authority over the Pi relay daemon.
 | Mode | Idle state | Can start `SUPPLY` | Inputs that can start it |
 | --- | --- | --- | --- |
 | `safe_drain` | `SAFE_DRAIN` | No | None |
-| `manual_timed` | `MANUAL_DRAIN` | Yes, fixed 600 seconds | One authenticated deliberate display action |
+| `manual_timed` | `MANUAL_DRAIN` | Yes, selected 60-600 seconds (default 600) | One authenticated deliberate display action |
+| `weather_assisted` | `USER_OFF` or manual idle/DRAIN | Yes, weather AUTO or bounded manual fallback | Enabled and eligible AUTO without inhibition, or deliberate START under policy |
 | `automatic` | `FROST_PROTECTION` until sensor/forecast gates pass | Yes | Commissioned healthy PT100/MAX31865 and eligible seven-day forecast |
 
-The active installation uses `manual_timed`. Weather and temperature do not
-start `SUPPLY` in this mode. The `automatic` mode remains implemented for a
-future separately commissioned configuration.
+In `weather_assisted`, enabling the saved preference is a control action.
+Five eligible local minima (each at least 5.0 °C) with no inhibition can
+cause continuous AUTO even without a new START. A `cold_forecast` DRAIN
+can revert to AUTO on a later refresh. A durable STOP instead keeps
+`USER_OFF` until a fresh deliberate START, subject to all fault gates.
+A manual interval is bounded to 60–600 seconds in whole minutes. It must
+return to DRAIN before a later cycle can enter AUTO. PT100 is informational
+in this mode. See the [weather contract](operations/weather-assisted-shower.md).
+The [startup readiness receipt](evidence/2026-10-11-shower-history-install.md)
+records an earlier USER_OFF observation, not a permanent state.
+
+Pi 1.3.1 adds a paired-v2 DRAIN readiness gate before Hub startup: retry only
+refused connections within a 60-second acceptance window, with a 75-second
+systemd outer startup limit. This retains the Hub startup DRAIN and fault latch.
+The actual installed systemd change is additive; package and checkout identities
+are separately recorded in [installation evidence](evidence/2026-10-11-shower-history-install.md).
 
 ## Display temperature telemetry
 
@@ -76,13 +101,16 @@ movement or the plumbing path.
 ## Trust and secret boundaries
 
 - Admin, display and Node-RED tokens are independent and stored outside Git.
-- The dial receives only its display token and the Nginx base URL.
-- The restricted `freezeprotect-commission` SSH identity exposes four fixed
-  commands and no shell, forwarding, GPIO group or environment access.
+- The dial stores separate display and restricted weather/history credentials;
+  the PIN-protected browser admin proxy does not expose them to JavaScript.
+- The restricted SSH identity has four commissioning forms and three
+  separately gated maintenance forms. The [commissioning contract](../deployment/workstation-codex/CODEX_COMMISSIONING_PROMPT.md)
+  defines the exact allowlist. Only documented read-only forms belong in a
+  review. No shell, forwarding, GPIO group or environment access.
 - Node-RED is bound to loopback. Its exported flow is versioned here, while the
   deployed active flow and runtime versions remain separate evidence.
-- Port `8081` is for a trusted local network and must not be forwarded to the
-  internet.
+- Keep the shower, light and camera gateways on trusted local networks.
+  Never forward ports 8081, 8082 or 8443 to the internet.
 
 ## Active and historical sources
 
@@ -96,7 +124,28 @@ active display token.
 
 ## Required failure validation
 
-The implementation has explicit responses for communication loss, Hub
-crash/hang, controller restart and power loss/restoration. Test coverage is not
-physical proof. The current proof level and remaining deployed/physical checks
-are maintained in [PROJECT_STATE.md](PROJECT_STATE.md).
+The live paired daemon can enforce loss of Hub renewal. Its own stall or
+loss of power removes that assurance. A masked write does not establish
+electrical edge timing, relay contacts or the hydraulic path. Observe
+communication loss, process death and hang, boot before line ownership and
+each independent supply loss/restore separately. Keep the hardware gates in
+[commissioning](../deployment/COMMISSIONING.md) in force.
+
+Both controllers depend on the [time readiness gate](../deployment/time-sync/README.md).
+Late synchronization alone does not start controllers after a failed gate.
+The Hub also checks Node-RED DRAIN readiness. These are separate checks.
+
+## Independent lighting
+
+[Installation evidence](evidence/2026-10-15-light-runtime-activation.md)
+records the VM Protect MCP adapter forwarding person events through the
+[camera-only gateway](../deployment/lighting/install/light-camera.conf)
+directly to the light controller. The Node-RED lighting template is an
+inactive alternative. The [Dial gateway](releases/v1.4.0.md) uses port 8082.
+Shower and weather retain port 8081. The services share a Pi and time
+dependency. The light service has its own SQLite store and no valve authority.
+
+The GPIO21 executor uses a three-second renewable ON lease while running.
+[Retained ON after executor failure](evidence/2026-10-15-light-retained-on-acceptance.md)
+is accepted only for the light. Physical load and power recovery remain
+separate acceptance questions. Verify current event delivery independently.
