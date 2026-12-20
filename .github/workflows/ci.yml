@@ -38,6 +38,15 @@ jobs:
           python -m mypy src
       - name: Build package
         run: python -m build
+      - name: Check installed wheel version outside the source tree
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-check"
+          "$RUNNER_TEMP/wheel-check/bin/python" -m pip install --no-deps dist/*.whl
+          "$RUNNER_TEMP/wheel-check/bin/python" -I - <<'PYTHON'
+          from importlib.metadata import version
+          import freeze_protect
+          assert version("rpi-freeze-protect") == freeze_protect.__version__
+          PYTHON
       - name: Lighting ingress regressions
         run: node --test tests/node-red/test_lighting_adapter.cjs
       - name: Deployment asset syntax
