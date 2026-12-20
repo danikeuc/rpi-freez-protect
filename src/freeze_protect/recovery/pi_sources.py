@@ -260,6 +260,15 @@ def _rooted(root: Path, source: Path) -> Path:
     return root.joinpath(*posix.parts[1:])
 
 
+def _identity_value(document: str, name: str) -> str:
+    values = [line.partition("=")[2].strip() for line in document.splitlines()
+              if line.startswith(name + "=")]
+    if len(values) != 1:
+        raise ValueError("missing or ambiguous Pi identity field")
+    value = values[0]
+    return value[1:-1] if len(value) >= 2 and value[0] in {"'", '"'} and value[0] == value[-1] else value
+
+
 def _read_identity(root: Path) -> tuple[str, str, str]:
     try:
         model = (root / "proc/device-tree/model").read_bytes().rstrip(b"\0").decode("ascii")
@@ -267,8 +276,23 @@ def _read_identity(root: Path) -> tuple[str, str, str]:
         kernel = (root / "proc/sys/kernel/osrelease").read_text(encoding="ascii").strip()
     except (OSError, UnicodeError) as exc:
         raise ValueError("Pi identity unavailable") from exc
-    os_id = next((line.partition("=")[2].strip().strip('"') for line in os_release.splitlines()
-                  if line.startswith("ID=")), "")
+    os_id = _identity_value(os_release, "ID")
+    # The 2026-10-18 diagnostic records Debian 13 plus a separate DietPi
+    # version file. Preserve the existing capsule platform ID for this pair.
+    if os_id == "debian" and _identity_value(os_release, "VERSION_ID") == "13":
+        marker = _fingerprint(root / "boot/dietpi/.version")
+        _check_owner(root, marker)
+        if marker.size > 16384:
+            raise ValueError("unexpected DietPi marker size")
+        try:
+            document = marker.source.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise ValueError("DietPi identity unavailable") from exc
+        version = tuple(_identity_value(document, "G_DIETPI_VERSION_" + field)
+                        for field in ("CORE", "SUB", "RC"))
+        if version != ("10", "6", "2") or _fingerprint(marker.source) != marker:
+            raise ValueError("unreviewed or changing DietPi identity")
+        os_id = "dietpi"
     if not model.startswith("Raspberry Pi 4 Model B") or os_id != "dietpi" or not kernel:
         raise ValueError("Pi identity does not match reviewed hardware")
     return model, os_id, kernel

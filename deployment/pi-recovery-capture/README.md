@@ -8,7 +8,13 @@ obnovljena. Nadaljnje pečatenje in oblačni koraki so v
 
 ## Profil za zajem in obnovo
 
-Zajem pričakuje celoten pregledani profil Pi 4. Vsak dodatek mora imeti
+Zajem pričakuje celoten pregledani profil Pi 4. Pri osnovi Debian 13 mora
+zapis `/boot/dietpi/.version` potrditi polja 10/6/2 iz
+[diagnostike 18. oktobra](../../docs/evidence/2026-10-18-dietpi-system-diagnostic.md).
+Sam Debian ne zadostuje. Drugačna različica zahteva pregled profila.
+Kapsula ohrani oznako platforme `dietpi`.
+
+Vsak dodatek mora imeti
 pravo ime, vsebino in lastnika. Lokalni systemd mora uporabljati prav te
 datoteke brez čakajočega ponovnega nalaganja. Če kakšna manjka ali se
 razlikuje, zajem ustavi. Dodatkov zaradi zajema ne odstranjuj.

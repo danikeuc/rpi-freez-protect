@@ -277,3 +277,25 @@ def test_driver_record_cannot_omit_an_installed_python_module(tmp_path):
     (site / "gpiod/line.py").write_bytes(b"fixture")
     with pytest.raises(ValueError, match="driver"):
         pi_sources.inventory_pi(root)
+
+
+@pytest.mark.parametrize("case", ["recorded", "plain", "wrong-release", "different", "ambiguous"])
+def test_debian_base_needs_the_documented_dietpi_identity(tmp_path, case):
+    root = _fixture_root(tmp_path)
+    release = "12" if case == "wrong-release" else "13"
+    (root / "etc/os-release").write_text(f'ID=debian\nVERSION_ID="{release}"\n', encoding="ascii")
+    if case != "plain":
+        path = root / "boot/dietpi/.version"
+        path.parent.mkdir(parents=True)
+        version = "G_DIETPI_VERSION_CORE=10\nG_DIETPI_VERSION_SUB=6\nG_DIETPI_VERSION_RC=2\n"
+        if case == "different":
+            version = version.replace("CORE=10", "CORE=9")
+        if case == "ambiguous":
+            version += "G_DIETPI_VERSION_CORE=9\n"
+        path.write_text(version, encoding="ascii")
+        path.chmod(0o644)
+    if case == "recorded":
+        assert pi_sources.inventory_pi(root, source_map=_sources(root)).os_id == "dietpi"
+    else:
+        with pytest.raises(ValueError):
+            pi_sources.inventory_pi(root, source_map=_sources(root))
