@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "bundle_id": "EXAMPLE-DO-NOT-SEAL",
+  "created_at": "2026-10-20T12:00:00Z",
+  "functions": ["freeze"],
+  "components": [
+    {
+      "id": "pi_freeze",
+      "device_id": "EXAMPLE-PI",
+      "hardware_model": "EXAMPLE-MODEL",
+      "source_revision": "0000000000000000000000000000000000000000",
+      "capture_method": "EXAMPLE-ONLY",
+      "observed_at": "2026-10-20T12:00:00Z",
+      "artifact_kinds": ["hub", "paired_daemon", "node_red", "gateway", "environment"]
+    }
+  ],
+  "artifacts": [
+    {"component_id":"pi_freeze","kind":"hub","path":"pi/hub.bin","classification":"public","size":999999,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+    {"component_id":"pi_freeze","kind":"paired_daemon","path":"pi/paired_daemon.bin","classification":"public","size":999999,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+    {"component_id":"pi_freeze","kind":"node_red","path":"pi/node_red.bin","classification":"public","size":999999,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+    {"component_id":"pi_freeze","kind":"gateway","path":"pi/gateway.bin","classification":"public","size":999999,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
+    {"component_id":"pi_freeze","kind":"environment","path":"pi/environment.bin","classification":"private","size":999999,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}
+  ]
+}

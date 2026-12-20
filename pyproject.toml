@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 paired-gpio = ["gpiod>=2.3,<3; sys_platform == 'linux'"]
 lighting-gpio = ["gpiod>=2.3,<3; sys_platform == 'linux'"]
+recovery = ["cryptography==48.0.1"]
 dev = [
   "build>=1.2,<2",
   "httpx>=0.27,<1",
@@ -25,6 +26,11 @@ dev = [
   "pytest>=8.3,<9",
   "ruff>=0.6,<1",
 ]
+
+[project.scripts]
+recovery-bundle = "freeze_protect.recovery.cli:main"
+recovery-installer = "freeze_protect.recovery.install_cli:main"
+recovery-pi = "freeze_protect.recovery.pi_cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
