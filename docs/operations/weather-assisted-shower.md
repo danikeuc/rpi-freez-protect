@@ -10,6 +10,12 @@ The Pi owns preferences, inhibition, timer and valve decisions. The paired daemo
 
 A deliberate START chooses AUTO if eligible, otherwise a whole-minute 60–600-second manual interval. Settings changes, forecast changes and duplicate commands never extend an accepted manual deadline. At expiry the controller confirms DRAIN before a later cycle can enter AUTO. AUTO has remaining_seconds=0 and the Dial displays AUTO. STOP durably inhibits reopening until a fresh deliberate START. Weather recovery cannot clear FAULT or inhibition. Interrupted manual or AUTO markers after an unclean stop also require deliberate START. Failed or ambiguous receipts request DRAIN/FAULT; failed RENEW never becomes BEGIN. The existing daemon lease is 60 seconds while that daemon runs.
 
+**Operator distinction.** MANUAL_DRAIN with reason `cold_forecast` describes
+a conditional idle state. When enabled and clear of inhibition, a later
+eligible forecast can request AUTO without another START. Enabling the
+preference is a control action. A persisted STOP instead requires a fresh
+deliberate START. See the [decision record](../superpowers/specs/2026-10-02-weather-assisted-shower-design.md).
+
 ## Compatible interfaces and credentials
 
 | Route | Credential / behavior |

@@ -1,4 +1,8 @@
-# Independent UniFi lighting ingress in Node-RED
+# Alternative UniFi lighting ingress in Node-RED
+
+The [recorded installation](../evidence/2026-10-15-light-runtime-activation.md)
+uses the direct VM-to-TLS path. The following inactive template is retained
+for reference. Do not enable a second ingress based on this document.
 
 Task 2 implemented in repository, 2026-10-13, flow disabled and not deployed.
 [Canonical specification](../superpowers/specs/2026-10-12-independent-lighting-design.md)

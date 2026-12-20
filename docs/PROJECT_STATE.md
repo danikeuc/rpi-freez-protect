@@ -1,9 +1,17 @@
 # Project state and evidence register
 
-**Documentation reconciliation:** 2026-10-15; device observations retain their original dates
+**Scope:** Dated records below retain their original observation times.
+The [v1.4.0 release](releases/v1.4.0.md) consolidates the separate
+[Hub readiness](evidence/2026-10-11-shower-history-install.md),
+[GPIO migration](evidence/2026-10-14-device-allow-recovery.md),
+[light](evidence/2026-10-15-light-runtime-activation.md) and
+[time synchronization](evidence/2026-10-18-continuous-time-sync-installed.md)
+changes. Publication alone does not identify installed packages.
 
-**Latest recorded Pi installation:** 1.3.1, `weather_assisted`, `USER_OFF` / `DRAIN`
-(operator installation receipt and restricted GPIO readback, 2026-10-11; not a new live observation on 2026-10-12).
+The October USER_OFF snapshots are historical. Recheck the controller reason
+and paired readback together. MANUAL_DRAIN on a cold forecast can return to
+AUTO, whereas a persisted USER_OFF prevents that transition. See the
+[system diagram](ARCHITECTURE.md) and [weather policy](operations/weather-assisted-shower.md).
 
 **Physical valve position:** `UNKNOWN / NOT_VERIFIED`
 
@@ -14,6 +22,22 @@ must never be promoted into a physical claim. The external observations below
 are backed by the redacted
 [commissioning record](evidence/2026-09-30-commissioning-observations.md), which
 was transcribed from operator-supplied output and is not a live-host attestation.
+
+## Source reconciliation — 2026-12-20
+
+PR #25 includes all commits from #24 through `38504d0`. The published tag
+remains at `94973c4`. Its distribution metadata says 1.4.0 while its module
+reports 1.2.0. In the follow-up source the package version comes from one
+module attribute, checked against an isolated wheel installation in CI.
+Use commit IDs and artifact digests for identity. There is no new release,
+controller deployment or device acceptance in this reconciliation.
+
+The Waveshare Dial and the separate Gen4 display have different roles.
+The last recorded managed Gen4 profile (revision 8) was status-only, with
+two Roon zones, no Light or Freeze binding and no actions. This refers to
+the October 29 enrollment and November 2 operator observation. It does
+not establish December availability, the installed image hash or control
+authority for any build. Gen4 integration remains separate from this release.
 
 ## Independent light installed; camera forwarding configured — 2026-10-15
 
@@ -350,11 +374,12 @@ for the candidate as described in the [operations runbook](operations/dial-admin
 
 ## Current contract
 
-- The Raspberry Pi Hub is the valve safety authority. The recorded mode is
-  `weather_assisted`, with durable `USER_OFF` / `DRAIN`. A fresh deliberate START
-  can select AUTO only with eligible five-day weather, otherwise a bounded
-  60-600-second manual interval. STOP inhibits reopening across restarts;
-  forecast/settings changes and duplicates do not extend an accepted interval.
+- The Raspberry Pi Hub is the valve safety authority. In `weather_assisted`,
+  AUTO requires an enabled preference, eligible five-day weather and no
+  inhibition or fault. A forecast-driven DRAIN can end on a later refresh.
+  A deliberate START selects eligible AUTO or a bounded 60–600 second manual
+  interval. STOP inhibits reopening across restarts until a fresh START.
+  Forecast changes, settings changes and duplicates do not extend a timer.
 - `manual_timed` remains available as a separate mode. Only a deliberate
   authenticated action starts its 60-600-second interval; its default is 600.
   Weather and informational sensor inputs cannot start SUPPLY in that mode.
@@ -377,6 +402,11 @@ for the candidate as described in the [operations runbook](operations/dial-admin
 
 ## Evidence ledger
 
+This table preserves the September and early October commissioning baseline.
+Read the later, dated receipts for weather activation, history, lighting and
+time readiness. The [release notes](releases/v1.4.0.md) identify the source
+baseline and the separate post-release corrections.
+
 | Evidence class | Recorded evidence and provenance | Limits |
 | --- | --- | --- |
 | Git repository | [Repository reconciliation](evidence/2026-09-30-commissioning-observations.md#repository-reconciliation) records that `origin/main` was `b861c0a67dd484264dc810aa5b7525c18731736c` (merge of manual timed control). Its tree `6ce434e37f0da8fc408f283163ba10835114779f` is exactly equal to feature head `dab832f4dd98095db8e68d2189d7f159abc93183`. This reconciliation runs on a branch created from that merge. | Tree equality proves source files only. It does not prove installed packages, copied unit/config files, process state, firmware or hardware. |
@@ -397,7 +427,7 @@ for the candidate as described in the [operations runbook](operations/dial-admin
 | --- | --- | --- | --- | --- | --- |
 | Historical Pi mode was `manual_timed` (superseded by 2026-10-05 weather activation) | Environment value and authenticated status agree | Deployed observation; token values intentionally omitted | Closed | Recheck after any deployment | Pi operator |
 | Only paired GPIO commands are active | Deployed preflight passed; disconnected high/high → low/low → high/high observed | Does not prove relay/valve movement | Closed for software output | Keep preflight in every cutover | Pi operator |
-| LAN exposes only display API | Active Nginx configuration plus 401/404 behavior observed | Installed file hash was not retained | Closed for route behavior | Capture config hash at next maintenance | Pi operator |
+| Shower gateway 8081 exposes only the scoped display API. Light uses separate 8082 and 8443 listeners. | Active Nginx configuration plus 401/404 behavior observed | Installed file hash was not retained | Closed for route behavior | Capture config hash at next maintenance | Pi operator |
 | Roon dial control works | Operator confirmed play/pause, one-step volume round trip and shower-page return on the identified PT100 candidate | [Current candidate record](evidence/2026-10-01-pt100-display-commissioning.md); no retained bridge trace or exact observation time | Closed for this bounded candidate check | Recheck after a firmware change; release acceptance remains separate | Firmware maintainer + operator |
 | Valve physical `DRAIN`/`SUPPLY` follows GPIO | No energized observation | GPIO cannot prove physical position | Pending | Separately approved water-isolated 24 V test with both valves observed | Hardware operator |
 | Hub-to-daemon communication loss returns to `DRAIN` | Lease behavior covered by repository tests | No deployed timed/physical fault injection | Partial | Approved disconnected deployed lease-expiry test; physical test later | Pi operator |
@@ -440,8 +470,8 @@ checks are recorded. Physical sensor-fault testing is skipped by operator decisi
 for informational display use; cold-point comparisons are deferred as currently
 unavailable. Do not request those tests again as immediate prerequisites for this
 scope. Other evidence limitations remain in the commissioning record.
-Keep the recorded `weather_assisted` installation in `USER_OFF` / `DRAIN` until
-a separately authorized operational test. Physical AUTO acceptance and legacy
+For maintenance, verify durable inhibition and paired DRAIN before proceeding.
+A previous USER_OFF observation or a current cold-weather DRAIN is insufficient. Physical AUTO acceptance and legacy
 sensor-driven `automatic` commissioning remain separate.
 
 Record each new result against the installed Pi source and exact firmware hash.
