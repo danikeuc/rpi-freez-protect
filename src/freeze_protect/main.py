@@ -13,9 +13,11 @@ def _development_mode(value: str | None) -> bool:
     return value is not None and value.lower() in {"1", "true", "yes", "on"}
 
 
+_readers_path = os.environ.get("FREEZE_PROTECT_GEN4_READERS_FILE")
 app = create_app(
     database_path=Path(os.environ.get("FREEZE_PROTECT_DB_PATH", "./data/freeze-protect.db")),
     admin_token=os.environ.get("FREEZE_PROTECT_ADMIN_TOKEN"),
+    gen4_readers_file=Path(_readers_path) if _readers_path else None,
     display_token=os.environ.get("FREEZE_PROTECT_DISPLAY_TOKEN"),
     weather_settings_token=os.environ.get("FREEZE_PROTECT_WEATHER_SETTINGS_TOKEN"),
     development_mode=_development_mode(os.environ.get("FREEZE_PROTECT_DEVELOPMENT_MODE")),
