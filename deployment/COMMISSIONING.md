@@ -130,13 +130,19 @@ It must print `Preflight passed` and exit with code zero. If it reports a legacy
 
 ## 3. Expose only the display API to the trusted local Wi-Fi
 
-The Hub itself stays on `127.0.0.1:8000`. Install the supplied narrow Nginx gateway so the active Waveshare dial can reach only its three device-token-protected endpoints:
+The Hub itself stays on `127.0.0.1:8000`. For a new installation use the
+`.conf` name expected by the readiness, migration and recovery profiles.
+If the earlier extensionless site already exists, stop and reconcile the
+enabled link and contents before any change. Never activate two copies.
+The three device-token-protected endpoints below describe the initial M1A
+gateway. See the [weather API](../docs/operations/weather-assisted-shower.md)
+for the later contract.
 
 ```bash
 sudo apt update
 sudo apt install nginx-light
-sudo cp deployment/nginx/freeze-protect-display.conf /etc/nginx/sites-available/freeze-protect-display
-sudo ln -s /etc/nginx/sites-available/freeze-protect-display /etc/nginx/sites-enabled/freeze-protect-display
+sudo cp deployment/nginx/freeze-protect-display.conf /etc/nginx/sites-available/freeze-protect-display.conf
+sudo ln -s /etc/nginx/sites-available/freeze-protect-display.conf /etc/nginx/sites-enabled/freeze-protect-display.conf
 sudo nginx -t
 sudo systemctl enable --now nginx
 ```

@@ -271,10 +271,14 @@ Before acceptance or any timed-shower request, record all these gates:
 3. Verify `node-red.service`, the paired GPIO daemon and Hub are active; Node-RED
    is loopback-only and the old `nodered.service` is not active. Confirm startup
    `DRAIN` and BCM 26 and 20 each report output/high (`op` and `hi`) after restart.
-   In the active `manual_timed` mode, require `MANUAL_DRAIN` / `manual_idle`,
+   For a cutover explicitly staged in `manual_timed`, require `MANUAL_DRAIN` / `manual_idle`,
    command `DRAIN` and zero remaining seconds. The bridge must no longer be in
    its unverified startup/503 state. No firmware or physical test substitutes
-   for these startup checks.
+   for these startup checks. Confirm the selected mode independently. A
+   `weather_assisted` hold for `cold_forecast` can clear automatically and
+   cannot substitute for a persistent operator STOP. Follow the
+   [weather procedure](../docs/operations/weather-assisted-shower.md)
+   before considering any mode-specific acceptance.
 
 Stop on any failed preflight, service result, receipt, or GPIO readback. Keep
 24 V disconnected and the requested state at `DRAIN`; a failed readback is not
