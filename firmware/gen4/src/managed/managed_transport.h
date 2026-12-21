@@ -6,6 +6,7 @@
 #include <atomic>
 #include <esp_random.h>
 #include "managed_display.h"
+#include "../hub_transport.h"
 
 namespace gen4 {
 class SessionSocket {
@@ -45,10 +46,16 @@ class BoundTransport : public ManagedIo {
   uint32_t now() const override { return millis(); }
   uint32_t random_word() override { return esp_random(); }
   bool live() const override { return link_ == generation_.load() && WiFi.status() == WL_CONNECTED; }
-  bool exchange(bool tls, const char* host, uint16_t port, const char* request,
-                char* body, size_t capacity, size_t& length, bool observation) override {
+  bool exchange(Destination dest, const char* host, uint16_t port, const char* request,
+                char* body, size_t capacity, size_t& length) override {
     uint32_t started;
-    if (tls) {
+    if (dest == Destination::HubTls) {
+      if (!live() || std::strcmp(GEN4_HUB_CA_PEM, ca_) == 0) return false;
+      HubWire wire(host, port, generation_, link_);
+      HubTls<HubWire> socket(wire, host, GEN4_HUB_CA_PEM);
+      return http_exchange(socket, request, body, capacity, length, started, true) && socket.valid();
+    }
+    if (dest == Destination::ManagerTls) {
       NetworkClientSecure client;
       client.setCACert(ca_);
       client.setHandshakeTimeout(1);
@@ -56,10 +63,11 @@ class BoundTransport : public ManagedIo {
       SessionSocket socket(client, host, port, generation_, link_);
       return http_exchange(socket, request, body, capacity, length, started) && live();
     }
+    if (dest != Destination::LocalHttp) return false;
     NetworkClient client;
     client.setTimeout(1000);
     SessionSocket socket(client, host, port, generation_, link_);
-    return http_exchange(socket, request, body, capacity, length, started, observation) && live();
+    return http_exchange(socket, request, body, capacity, length, started) && live();
   }
  private:
   const std::atomic<uint32_t>& generation_;

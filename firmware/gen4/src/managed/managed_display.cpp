@@ -26,7 +26,7 @@ void ManagedDisplay::report(const ManagerConnection& manager, const ManagerEndpo
   timer.at = now;
   char reply[256];
   size_t length = 0;
-  io.exchange(true, endpoint.host, endpoint.port, request, reply, sizeof(reply), length);
+  io.exchange(Destination::ManagerTls, endpoint.host, endpoint.port, request, reply, sizeof(reply), length);
 }
 
 void ManagedDisplay::poll(const Connectivity& binding, uint32_t generation,
@@ -59,7 +59,7 @@ void ManagedDisplay::poll(const Connectivity& binding, uint32_t generation,
         manager.host, unsigned(manager.port), binding.manager.credential);
     ManagedProfile profile{};
     if (!fits(size, sizeof(request)) ||
-        !io.exchange(true, manager.host, manager.port, request, body, 2049, length) ||
+        !io.exchange(Destination::ManagerTls, manager.host, manager.port, request, body, 2049, length) ||
         !io.live() || !parse_managed_profile(body, length, profile) ||
         !accept_managed_profile(lease, profile, now)) {
       invalidate_managed_lease(lease);
@@ -77,7 +77,7 @@ void ManagedDisplay::poll(const Connectivity& binding, uint32_t generation,
     view_.freeze_ms = io.now();
     view_.freeze_valid = fits(size, sizeof(authority)) &&
         build_observation_request(authority, binding.pi_status.token, id, request, sizeof(request)) &&
-        io.exchange(false, service.host, service.port, request, body, sizeof(body), length, true) &&
+        io.exchange(Destination::HubTls, service.host, service.port, request, body, sizeof(body), length) &&
         io.live() && parse_observation(body, length, id, view_.freeze) &&
         observation_fresh(view_.freeze, view_.freeze_ms, io.now());
     if (view_.freeze_valid)
@@ -91,7 +91,7 @@ void ManagedDisplay::poll(const Connectivity& binding, uint32_t generation,
         service.host, unsigned(service.port), binding.light_status.token);
     view_.light_ms = io.now();
     view_.light_valid = fits(size, sizeof(request)) &&
-        io.exchange(false, service.host, service.port, request, body, sizeof(body), length) &&
+        io.exchange(Destination::LocalHttp, service.host, service.port, request, body, sizeof(body), length) &&
         io.live() && parse_light_status(body, length, view_.light);
     if (view_.light_valid)
       report(binding.manager, manager, kFeatureLight, view_.light_ms, light_timer_, io);
@@ -105,7 +105,7 @@ void ManagedDisplay::poll(const Connectivity& binding, uint32_t generation,
         view_.zone, service.host, unsigned(service.port));
     view_.roon_ms = io.now();
     view_.roon_valid = fits(size, sizeof(request)) &&
-        io.exchange(false, service.host, service.port, request, body, sizeof(body), length) &&
+        io.exchange(Destination::LocalHttp, service.host, service.port, request, body, sizeof(body), length) &&
         io.live() && parse_roon_now_playing(body, length, view_.zone, view_.roon);
   }
   const uint32_t finished = io.now();

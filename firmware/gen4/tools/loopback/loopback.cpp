@@ -46,43 +46,9 @@ struct Local {
   void stop() { if (fd>=0) ::close(fd); fd=-1; }
 };
 
-// No external destination is reachable. The Manager and clock are test adapters.
-// The managed binding uses a synthetic private host, mapped to Local above.
-struct ManagedLocal : gen4::ManagedIo {
-  Local& socket;
-  uint64_t id;
-  int profiles=0, calls=0, reports=0;
-  bool bad=false;
-  ManagedLocal(Local& local, const char* seed):socket(local),id(std::strtoull(seed,nullptr,16)) {}
-  uint32_t now() const override { return 200; }
-  bool live() const override { return true; }
-  uint32_t random_word() override {
-    auto part=uint32_t(id>>32); id <<= 32; return part;
-  }
-  bool exchange(bool tls,const char* host,uint16_t port,const char* req,
-                char* body,size_t cap,size_t& len,bool obs) override {
-    const std::string line(req);
-    if(!tls && obs && std::string(host)=="10.0.0.2" &&
-         port==socket.port && line.find("GET /api/v1/display/observation HTTP/1.0\r\n")==0){
-      ++calls;
-      uint32_t start=0;
-      return gen4::http_exchange(socket,req,body,cap,len,start,true);
-    }
-    const char* reply=nullptr;
-    if(tls && !obs && std::string(host)=="10.0.0.1" && port==8443){
-      if(line.find("GET /v1/devices/self/profile HTTP/1.0\r\n")==0){
-        ++profiles;
-        reply=R"({"schema_version":1,"revision":7,"lease_seconds":120,"room":"Fixture","features":["freeze"],"action_features":[],"roon_zone_id":null,"blocked":{}})";
-      }else if(line.find("POST /v1/devices/self/capabilities HTTP/1.0\r\n")==0 &&
-               line.find("\"feature\":\"freeze\"")!=std::string::npos){
-        ++reports;
-        reply="{}";
-      }
-    }
-    if(!reply || std::strlen(reply)>=cap){bad=true;return false;}
-    len=std::strlen(reply);std::memcpy(body,reply,len+1);return true;
-  }
-};
+// This historical parser-only probe substitutes a local socket for the Hub TLS
+// adapter. The independent TLS probe exercises the real adapter.
+#include "managed_local.h"
 
 int main(int argc, char** argv) {
   if(argc!=4) return 2;
@@ -101,9 +67,9 @@ int main(int argc, char** argv) {
     std::strcpy(b.manager.url,"https://10.0.0.1:8443");
     std::strcpy(b.manager.ca_pem,"-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----");
     std::strcpy(b.manager.credential,"synthetic-manager");
-    std::snprintf(b.pi_status.url,sizeof(b.pi_status.url),"http://10.0.0.2:%d",io.port);
+    std::snprintf(b.pi_status.url,sizeof(b.pi_status.url),"https://10.0.0.2:%d",io.port);
     std::strcpy(b.pi_status.token,token.c_str());
-    ManagedLocal test(io,argv[2]);
+    ManagedLocal<Local> test(io, io.port, argv[2]);
     gen4::ManagedDisplay display;
     display.poll(b,1,0,test);
     const auto& view=display.snapshot();

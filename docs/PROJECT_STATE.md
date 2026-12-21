@@ -23,6 +23,15 @@ are backed by the redacted
 [commissioning record](evidence/2026-09-30-commissioning-observations.md), which
 was transcribed from operator-supplied output and is not a live-host attestation.
 
+## Gen4 TLS review candidate — 2026-12-21
+
+[Isolated TLS evidence](evidence/G4-Gen4-Hub-TLS.md) follows the HTTP
+baseline in PR #29 at `2a01051`. Both C++ readers and their LCD text functions
+ran against a temporary TLS gateway and simulated Hub. The observer made
+zero driver calls. Controller policy, paired outputs and the legacy gateway
+remain unchanged. The review listener binds only to loopback. Installed
+gateway, clock, Manager trust, profile, Wi-Fi and physical LCD are unverified.
+
 ## Source reconciliation — 2026-12-20
 
 PR #25 includes all commits from #24 through `38504d0`. The published tag

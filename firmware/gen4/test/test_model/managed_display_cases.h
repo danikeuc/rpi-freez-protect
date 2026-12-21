@@ -2,6 +2,8 @@
 
 #include <vector>
 #include "device_identity.h"
+#include "hub_endpoint.h"
+#include "hub_clock.h"
 #include "managed_display.h"
 #include "managed_wifi_retry.h"
 #include "tap_gesture.h"
@@ -15,7 +17,7 @@ Connectivity fixture_binding() {
   std::strcpy(b.manager.url, "https://10.0.0.1:8443");
   std::strcpy(b.manager.ca_pem, "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----");
   std::strcpy(b.manager.credential, "synthetic-manager");
-  std::strcpy(b.pi_status.url, "http://10.0.0.2");
+  std::strcpy(b.pi_status.url, "https://10.0.0.2:8444");
   std::strcpy(b.pi_status.token, observation_cases::token.c_str());
   std::strcpy(b.light_status.url, "http://10.0.0.3");
   std::strcpy(b.light_status.token, "synthetic-light-0123456789012345");
@@ -24,7 +26,7 @@ Connectivity fixture_binding() {
 }
 
 struct Call {
-  bool tls;
+  Destination destination;
   std::string host;
   unsigned port;
   std::string request;
@@ -45,16 +47,16 @@ struct RecordingIo : ManagedIo {
   bool fail_report = false;
   uint32_t now() const override { return tick; }
   bool live() const override { return connected; }
-  bool exchange(bool tls, const char* host, uint16_t port, const char* request,
-                char* body, size_t capacity, size_t& length, bool observation) override {
-    calls.push_back({tls, host, port, request});
+  bool exchange(Destination dest, const char* host, uint16_t port, const char* request,
+                char* body, size_t capacity, size_t& length) override {
+    calls.push_back({dest, host, port, request});
     const std::string line = calls.back().request.substr(0, calls.back().request.find("\r\n"));
     std::string reply;
     if (line == "GET /v1/devices/self/profile HTTP/1.0") reply = assigned;
     else if (line == "GET /api/v1/display/observation HTTP/1.0") {
       const std::string prefix = "\r\nX-Gen4-Request: ";
       const size_t start = calls.back().request.find(prefix);
-      if (!observation || start == std::string::npos) return false;
+      if (dest != Destination::HubTls || start == std::string::npos) return false;
       last_id = calls.back().request.substr(start + prefix.size(), 16);
       reply = observation_cases::frame(freeze, replay_id.empty() ? last_id : replay_id, 0, budget);
       tick += status_delay;
@@ -99,8 +101,11 @@ void managed_touch_selects_only_status_and_reports_are_exact() {
   TEST_ASSERT_EQUAL(6, io.calls.size());
   for (const auto& c : io.calls) {
     const bool manager = c.host == "10.0.0.1";
-    TEST_ASSERT_EQUAL(manager, c.tls);
-    TEST_ASSERT_EQUAL(manager ? 8443 : 80, c.port);
+    const bool hub = c.host == "10.0.0.2";
+    TEST_ASSERT_TRUE(c.destination == (manager ? Destination::ManagerTls :
+                                     hub ? Destination::HubTls : Destination::LocalHttp));
+    TEST_ASSERT_EQUAL(manager ? 8443 : hub ? 8444 : 80, c.port);
+    TEST_ASSERT_EQUAL(hub, c.request.find("X-Gen4-Token: ") != std::string::npos);
     TEST_ASSERT_EQUAL(manager, c.request.find("Bearer synthetic-manager\r\n") != std::string::npos);
   }
   for (unsigned index : {2u, 4u}) {
@@ -237,6 +242,53 @@ void managed_bad_bindings_and_blocked_features() {
   io.calls.clear();
   app.poll(binding, 1, 0, io);
   TEST_ASSERT_TRUE(io.calls.empty());
+}
+
+void hub_requires_private_https_and_never_uses_legacy_binding() {
+  HubEndpoint endpoint;
+  TEST_ASSERT_TRUE(parse_hub_endpoint("https://172.31.0.5", endpoint));
+  TEST_ASSERT_EQUAL(443, endpoint.port);
+  TEST_ASSERT_TRUE(parse_hub_endpoint("https://192.168.10.1:8444", endpoint));
+  TEST_ASSERT_EQUAL_STRING("192.168.10.1", endpoint.host);
+  TEST_ASSERT_EQUAL(8444, endpoint.port);
+  for (const char* url : {"http://10.0.0.2", "https://10.0.00.2", "https://172.32.0.1",
+       "https://127.0.0.1", "https://10.0.0.2:0", "https://10.0.0.2:65536",
+       "https://10.0.0.2/path", "https://10.0.0.2?x", "https://user@10.0.0.2",
+       "https://hub", "https://10.0.0.2:443\r\nX: 1"}) {
+    TEST_ASSERT_FALSE(parse_hub_endpoint(url, endpoint));
+  }
+  auto binding = fixture_binding();
+  std::strcpy(binding.wifi_ssid, "fixture");
+  TEST_ASSERT_TRUE(valid_connectivity(binding));
+  std::strcpy(binding.pi_status.url, "http://10.0.0.2");
+  TEST_ASSERT_TRUE(valid_connectivity(binding));  // Keep the other v4 assignments.
+  ManagedDisplay app;
+  RecordingIo io;
+  app.poll(binding, 1, 0, io);
+  TEST_ASSERT_FALSE(app.snapshot().freeze_valid);
+  TEST_ASSERT_TRUE(app.snapshot().light_valid);
+  for (const auto& c : io.calls) {
+    TEST_ASSERT_TRUE(c.host != "10.0.0.2");
+    TEST_ASSERT_TRUE(c.request.find("X-Gen4-") == std::string::npos);
+  }
+}
+
+void hub_time_requires_a_recent_consistent_sync() {
+  HubClock clock;
+  const int64_t utc = 1800000000;
+  TEST_ASSERT_FALSE(clock.ready(utc, 1));
+  clock.sync(0, 1);
+  TEST_ASSERT_FALSE(clock.ready(0, 1));
+  clock.sync(utc, 10);
+  TEST_ASSERT_TRUE(clock.ready(utc + 1, 11));
+  TEST_ASSERT_FALSE(clock.ready(utc + 100, 11));
+  TEST_ASSERT_FALSE(clock.ready(utc - 10, 11));
+  TEST_ASSERT_FALSE(clock.ready(utc, 9));
+  TEST_ASSERT_FALSE(clock.ready(utc + 7200, 7210));
+  clock.sync(utc + 7200, 7210);
+  TEST_ASSERT_TRUE(clock.ready(utc + 7200, 7210));
+  clock.sync(utc - 3600, 7211);
+  TEST_ASSERT_FALSE(clock.ready(utc - 3600, 7211));
 }
 
 void managed_identity_lease_and_wifi_retry_wrap() {

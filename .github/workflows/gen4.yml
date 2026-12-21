@@ -2,15 +2,51 @@ name: gen4 display firmware
 
 on:
   pull_request:
-    paths: ["firmware/gen4/**", ".github/workflows/gen4.yml"]
+    paths:
+      - "firmware/gen4/**"
+      - "deployment/nginx/freeze-protect-gen4.conf"
+      - ".github/workflows/gen4.yml"
   push:
     branches: [main]
-    paths: ["firmware/gen4/**", ".github/workflows/gen4.yml"]
+    paths:
+      - "firmware/gen4/**"
+      - "deployment/nginx/freeze-protect-gen4.conf"
+      - ".github/workflows/gen4.yml"
 
 permissions:
   contents: read
 
 jobs:
+  observation-tls:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim-trixie
+    timeout-minutes: 10
+    steps:
+      - name: Install host build dependencies and extract a private nginx binary
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git g++ libmbedtls-dev libpcre2-8-0 zlib1g
+          cd /tmp
+          apt-get download nginx
+          dpkg-deb -x nginx_*.deb /tmp/gateway
+          mkdir -p /var/lib/nginx /var/log/nginx
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bblanchon/ArduinoJson
+          ref: f9fe8557f13d8949eafd49ebd93a2929c4e5065f  # v7.2.1
+          path: .arduinojson
+          persist-credentials: false
+      - run: python -m pip install '.[recovery]'
+      - name: Exercise both TLS readers through nginx to the simulated Hub
+        working-directory: firmware/gen4
+        run: |
+          export ARDUINOJSON_SRC="$PWD/../../.arduinojson/src"
+          export NGINX_BIN=/tmp/gateway/usr/sbin/nginx
+          sh tools/loopback/check-tls.sh
+
   build-and-test:
     runs-on: ubuntu-latest
     steps:

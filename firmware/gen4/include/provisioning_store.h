@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "manager_contract.h"
+#include "hub_endpoint.h"
 
 namespace gen4 {
 
@@ -20,10 +21,7 @@ struct LightStatusBinding {
   char token[513]{};
 };
 
-struct PiStatusEndpoint {
-  char host[64]{};
-  uint16_t port = 80;
-};
+using PiStatusEndpoint = HubEndpoint;
 
 struct Connectivity {
   char wifi_ssid[33]{};

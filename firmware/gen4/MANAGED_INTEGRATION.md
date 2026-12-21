@@ -2,6 +2,16 @@
 
 DaniCore working tree based on detached PR27 commit `23444747008b98ed6c5674b23044be5e44f0762a`. The comparison used local objects `afdd859fafc59598ad32e89a49902885574c29d0` (managed firmware and Manager), `e1e6159` (audit) and `714f239` (recovery).
 
+## Hub TLS follow-up · 2026-12-21
+
+The [TLS bench](../../docs/evidence/G4-Gen4-Hub-TLS.md) supersedes the
+HTTP-only Hub transport described in the historical checks below. Both
+ordinary and managed readers require a separate Hub CA, a synchronized
+clock and a private HTTPS origin. A v4 record with a legacy HTTP Pi address
+can still supply its other assignments. Freeze stays unavailable until
+the binding is replaced through a separately verified provisioning process.
+The record layout and the Manager, Light and Roon destinations are unchanged.
+
 ## Firmware and Manager contract
 
 The default remains `gen4_28`. The two ordinary images poll Hub status. The dedicated managed CT entry point reads an existing v4 connectivity record, authenticates the Manager with its configured CA, and fetches `GET /v1/devices/self/profile` with its device bearer. An unconfigured display shows its eFuse-derived enrollment ID. A disconnected configured station retries after 30 seconds.
@@ -10,7 +20,7 @@ The managed client accepts schema 1 and two-zone schema 2 with a 120-second leas
 
 | Destination | Requests |
 | --- | --- |
-| Bound Pi | `GET /api/v1/display/observation` with the Gen4 read token and per-poll request ID |
+| TLS-verified Hub | `GET /api/v1/display/observation` with the Gen4 read token and per-poll request ID |
 | Bound Light service | `GET /api/v1/lights/status` with the Light bearer |
 | Bound Roon bridge | `GET /now_playing?zone_id=<assigned-id>&battery_charging=1` |
 | CA-verified Manager | Profile GET and `POST /v1/devices/self/capabilities` |

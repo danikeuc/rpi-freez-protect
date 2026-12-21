@@ -75,7 +75,12 @@ automatic-mode commissioning is complete.
 
 ## Display API
 
-The versioned Nginx configuration exposes these exact paths on the trusted LAN
+The [Gen4 TLS candidate](docs/evidence/G4-Gen4-Hub-TLS.md) has its own
+loopback-only review listener on 8444. Its sole route is
+`GET /api/v1/display/observation`. It uses a dedicated per-reader credential.
+No installation or change to the Waveshare gateway is implied.
+
+The Waveshare Nginx configuration exposes these exact paths on the trusted LAN
 (display token, or distinct restricted weather token for settings/history):
 
 ```text

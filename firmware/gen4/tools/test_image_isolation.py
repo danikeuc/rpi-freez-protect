@@ -3,6 +3,7 @@
 import unittest
 
 from verify_action_isolation import (
+    DUMMY_HUB_CA,
     FIXTURE,
     MANAGED,
     REPORT,
@@ -31,6 +32,15 @@ class ImageIsolation(unittest.TestCase):
             if target in (FIXTURE, "gen4_28ct_offline", "gen4_28_bench", "gen4_28_touch_probe"):
                 with self.assertRaises(ValueError):
                     verify(target, sample(target) + b"/api/v1/display/observation")
+
+    def test_only_readers_link_the_dummy_hub_anchor(self):
+        for target in TARGETS:
+            image = sample(target)
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                if DUMMY_HUB_CA in image:
+                    verify(target, image.replace(DUMMY_HUB_CA, b""))
+                else:
+                    verify(target, image + DUMMY_HUB_CA)
 
     def test_linked_action_sender_and_queue(self):
         symbols = "1234 T gen4::send_action(int)\n4321 b (anonymous namespace)::requests"

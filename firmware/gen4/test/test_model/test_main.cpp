@@ -288,6 +288,8 @@ int main() {
   RUN_TEST(managed_failed_or_stale_observation_never_replays_a_report);
   RUN_TEST(managed_freeze_expires_in_transit_or_before_handoff);
   RUN_TEST(managed_bad_bindings_and_blocked_features);
+  RUN_TEST(hub_requires_private_https_and_never_uses_legacy_binding);
+  RUN_TEST(hub_time_requires_a_recent_consistent_sync);
   RUN_TEST(managed_identity_lease_and_wifi_retry_wrap);
   RUN_TEST(test_hub_requires_explicit_simulation_marker);
   run_transport_tests();

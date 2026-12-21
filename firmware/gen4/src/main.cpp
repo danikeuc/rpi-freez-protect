@@ -54,6 +54,8 @@ static_assert(fixture_build == bool(GEN4_TEST_HUB) &&
 #include "test_hub_config.h"
 #if GEN4_TEST_HUB
 #include "test_hub_contract.h"
+#elif !GEN4_OFFLINE_BENCH
+#include "hub_transport.h"
 #endif
 
 #include "hub_exchange.h"
@@ -99,15 +101,24 @@ bool bench_disconnect_ok = false;
 uint32_t bench_pressed = 0, bench_invalid = 0, bench_actions = 0;
 #endif
 
+#if GEN4_TEST_HUB
 IPAddress hub_address;
 uint16_t hub_port = 80;
 String hub_authority;
+#elif !GEN4_OFFLINE_BENCH
+HubEndpoint hub;
+char hub_authority[24]{};
+#endif
 uint32_t poll_started = 0;
 #if GEN4_TOUCH && (GEN4_TEST_HUB || GEN4_OFFLINE_BENCH)
 TouchReader<TwoWire> touch_reader(Wire);
 uint8_t touch_address = 0;
 #endif
 
+#if GEN4_OFFLINE_BENCH
+bool poll(Status&, uint32_t) { return false; }
+#else
+#if GEN4_TEST_HUB
 bool parse_endpoint() {
   // DNS has no transaction deadline in NetworkClient. Use a fixed LAN IPv4.
   String base(HUB_BASE_URL);
@@ -128,16 +139,12 @@ bool parse_endpoint() {
     base = base.substring(0, colon);
   }
   if (!hub_address.fromString(base)) return false;
-#if GEN4_TEST_HUB
   if (hub_port != 18081) return false;  // Never use the real gateway's port.
   const size_t token_size = strlen(DISPLAY_TOKEN);
   if (token_size == 0 || token_size > 256) return false;
   for (size_t i = 0; i < token_size; ++i)
     if (DISPLAY_TOKEN[i] <= 32 || DISPLAY_TOKEN[i] > 126) return false;
   return true;
-#else
-  return observation_token(DISPLAY_TOKEN);
-#endif
 }
 // Sole network-task owner. Raw nonblocking socket I/O avoids the framework's
 // per-chunk timeouts, hidden write retries and unbounded response-drain cleanup.
@@ -171,16 +178,33 @@ class HubSocket {
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? -1 : -2;
   }
 };
+#else
+bool parse_endpoint() {
+  unsigned char ntp[4];
+  if (!parse_hub_endpoint(HUB_BASE_URL, hub) || !observation_token(DISPLAY_TOKEN) ||
+      !GEN4_HUB_CA_PEM[0] || !private_address(GEN4_TIME_SERVER, ntp)) return false;
+  const int count = snprintf(hub_authority, sizeof(hub_authority), "%s:%u",
+                             hub.host, unsigned(hub.port));
+  return count > 0 && size_t(count) < sizeof(hub_authority);
+}
+#endif
 bool exchange(Action action, String& body, uint32_t generation, const char* request_id = nullptr) {
 #if GEN4_NETWORK_BENCH
   if (action != Action::None) { ++bench_posts_blocked; return false; }
 #endif
   if (WiFi.status() != WL_CONNECTED) return false;
+#if GEN4_TEST_HUB
   HubSocket socket(generation);
+  const char* authority = hub_authority.c_str();
+#else
+  HubWire wire(hub.host, hub.port, connection_generation, generation);
+  HubTls<HubWire> socket(wire, hub.host, GEN4_HUB_CA_PEM);
+  const char* authority = hub_authority;
+#endif
   char buffer[4097];
   size_t length = 0;
   uint32_t started = millis();
-  const bool ok = hub_exchange(socket, action, hub_authority.c_str(), DISPLAY_TOKEN,
+  const bool ok = hub_exchange(socket, action, authority, DISPLAY_TOKEN,
                                buffer, sizeof(buffer), length, started, request_id);
   if (action == Action::None) poll_started = started;
 #if GEN4_TEST_HUB
@@ -202,6 +226,7 @@ bool poll(Status& status, uint32_t generation) {
          connection_generation.load() == generation;
 #endif
 }
+#endif  // !GEN4_OFFLINE_BENCH
 #if GEN4_TEST_HUB
 class HubTransport : public Transport {
  public:
@@ -272,6 +297,13 @@ void text(int x, int y, const char* value, int size = 1, uint16_t color = 0xFFFF
   display.MoveTo(x, y);
   display.print(value);
 }
+bool hub_time_valid() {
+#if GEN4_TEST_HUB || GEN4_OFFLINE_BENCH
+  return true;
+#else
+  return hub_time::ready();
+#endif
+}
 void render() {
   display.Cls(0x0841);
   text(14, 12, "FREEZE PROTECT", 2, 0x4E79);
@@ -286,7 +318,7 @@ void render() {
 #endif
   const uint32_t now = millis();
   const bool fresh = WiFi.status() == WL_CONNECTED &&
-                     ui_generation == connection_generation.load() && model.fresh(now);
+                     ui_generation == connection_generation.load() && hub_time_valid() && model.fresh(now);
   if (!configured) {
     text(14, 80, "NASTAVI POVEZAVO", 2);
     text(14, 118, "Wi-Fi in Hub nista nastavljena.");
@@ -353,6 +385,9 @@ void setup() {
       if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) ++connection_generation;
     });
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+#if !GEN4_TEST_HUB && !GEN4_OFFLINE_BENCH
+    hub_time::begin();
+#endif
 #if GEN4_TEST_HUB
     requests = xQueueCreate(1, sizeof(Request));
 #endif
@@ -362,7 +397,7 @@ void setup() {
 #else
     if (snapshots)
 #endif
-      worker_ready = xTaskCreate(network_task, "hub-client", 12288, nullptr, 1, nullptr) == pdPASS;
+      worker_ready = xTaskCreate(network_task, "hub-client", 16384, nullptr, 1, nullptr) == pdPASS;
   }
   render();
 #if GEN4_OFFLINE_BENCH
@@ -390,7 +425,7 @@ void loop() {
   // Sample time after receiving a worker snapshot: its timestamp must not
   // appear to be in the future and spuriously cancel an in-progress hold.
   const uint32_t now = millis();
-  if (model.valid && (WiFi.status() != WL_CONNECTED || !model.fresh(now) ||
+  if (model.valid && (WiFi.status() != WL_CONNECTED || !hub_time_valid() || !model.fresh(now) ||
                       generation != connection_generation.load())) {
     model.valid = false;
     changed = true;

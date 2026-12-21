@@ -64,10 +64,11 @@ Native tests require a host C++ compiler on PATH. Both firmware targets build
 without any secret file; the resulting image shows a setup screen and sends
 no network requests. For a provisioned build, copy
 `include/secrets.example.h` to the ignored `include/secrets.h` and edit it
-locally. For isolated workstation tests, use the test endpoint's numeric IPv4
-address, an optional port and a dedicated Gen4 read token in `DISPLAY_TOKEN`.
-The token format is `g4r_` followed by 64 lowercase hex characters. The URL
-accepts an optional trailing slash. The numeric address avoids DNS resolution.
+locally. Set `HUB_BASE_URL` to an HTTPS origin with a private IPv4 address
+and optional port, without a trailing slash. Use a dedicated reader token
+in `DISPLAY_TOKEN` (`g4r_` and 64 lowercase hex characters). All Hub readers
+also require [separate Hub trust and time settings](../../docs/evidence/G4-Gen4-Hub-TLS.md).
+Keep the isolated HTTP action fixture on its fixed test endpoint.
 Never paste credentials into chat, logs or Git. Do not copy the retired
 CrowPanel's credentials.
 
@@ -231,8 +232,9 @@ preflight, before POST and before each socket read/write after reconnection.
 The gesture also requires a new verified release. Failed/nonmatching receipts invalidate
 the display state; periodic GETs may reconcile it without resending the action.
 
-HTTP runs in a separate task so network waits do not block touch handling.
-TCP connect is limited to one second; the entire exchange has a two-second
+Network work runs in a separate task so waits do not block touch handling.
+The observation client budgets one second for TCP and TLS together.
+The entire exchange has a two-second
 deadline, including partial writes and fragmented headers/body. I/O is
 nonblocking, and cleanup closes rather than drains the socket. Redirects
 and chunked encoding are rejected. Headers are capped at 2048 bytes total

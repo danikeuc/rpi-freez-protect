@@ -8,9 +8,10 @@ from pathlib import Path
 MANAGED = "gen4_28ct_managed"
 FIXTURE = "gen4_28ct_test_hub"
 OFFLINE = "gen4_28ct_offline"
+DUMMY_HUB_CA = b"build-only-invalid-hub-anchor"
 STATUS = b"GET /api/v1/display/status HTTP/1.0"
 OBSERVATION = (b"GET /api/v1/display/observation HTTP/1.0", b"X-Gen4-Token:",
-               b"X-Gen4-Request:", b"Cache-Control: no-store")
+               b"X-Gen4-Request:", b"Cache-Control: no-store", DUMMY_HUB_CA)
 PROFILE = b"GET /v1/devices/self/profile HTTP/1.0"
 REPORT = b"POST /v1/devices/self/capabilities HTTP/1.0\r\n"
 START = b"/api/v1/display/actions/timed-shower"
@@ -48,7 +49,7 @@ def verify(target: str, data: bytes) -> None:
     if target not in (OFFLINE, FIXTURE):
         forbidden.extend(BUTTONS)
     if target in (FIXTURE, OFFLINE, "gen4_28_bench", "gen4_28_touch_probe"):
-        forbidden.extend((b"/api/v1/display/observation", b"X-Gen4-Token:", b"X-Gen4-Request:"))
+        forbidden.extend((DUMMY_HUB_CA, b"/api/v1/display/observation", b"X-Gen4-Token:", b"X-Gen4-Request:"))
     for marker in forbidden:
         if marker in data:
             raise ValueError(f"{target}: forbidden {marker!r}")

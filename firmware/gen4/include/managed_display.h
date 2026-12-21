@@ -11,13 +11,15 @@ namespace gen4 {
 
 // Only the network worker owns this session. The adapter carries complete,
 // already-built HTTP requests to a fixed binding within one Wi-Fi generation.
+enum class Destination { ManagerTls, HubTls, LocalHttp };
+
 class ManagedIo {
  public:
   virtual uint32_t now() const = 0;
   virtual bool live() const = 0;
   virtual uint32_t random_word() = 0;
-  virtual bool exchange(bool tls, const char* host, uint16_t port, const char* request,
-                        char* body, size_t capacity, size_t& length, bool observation = false) = 0;
+  virtual bool exchange(Destination dest, const char* host, uint16_t port, const char* request,
+                        char* body, size_t capacity, size_t& length) = 0;
   virtual ~ManagedIo() = default;
 };
 

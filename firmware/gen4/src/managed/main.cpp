@@ -71,7 +71,8 @@ void render(uint32_t now) {
   const char* unavailable = "STANJE NI NA VOLJO";
   if (page == Page::Freeze) {
     now = millis();
-    if (shown.freeze_valid && online_lease(now) && observation_fresh(shown.freeze, shown.freeze_ms, now)) {
+    if (shown.freeze_valid && online_lease(now) && hub_time::ready() &&
+        observation_fresh(shown.freeze, shown.freeze_ms, now)) {
       text(12, 100, shown.freeze.command == Command::Drain ? "UKAZ: DRAIN" : "UKAZ: SUPPLY", 2);
       int seconds = shown.freeze.remaining_seconds - int((now - shown.freeze_ms) / 1000);
       snprintf(line, sizeof(line), "Preostalo %d s", seconds > 0 ? seconds : 0);
@@ -127,6 +128,7 @@ void setup() {
       if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) ++generation;
     });
     WiFi.begin(binding.wifi_ssid, binding.wifi_password);
+    hub_time::begin();
     snapshots = xQueueCreate(1, sizeof(DisplaySnapshot));
     worker_ready = snapshots && xTaskCreate(worker, "managed-status", 16384, nullptr, 1, nullptr) == pdPASS;
   }
@@ -147,7 +149,8 @@ void loop() {
   const uint32_t now = millis();
   observe_managed_time(shown.lease, now);
   if (shown.freeze_valid &&
-      (!online_lease(now) || !observation_fresh(shown.freeze, shown.freeze_ms, now))) {
+      (!online_lease(now) || !hub_time::ready() ||
+       !observation_fresh(shown.freeze, shown.freeze_ms, now))) {
     shown.freeze_valid = false;
     changed = true;
   }
