@@ -48,7 +48,10 @@ clears a verification failure. No HTTP retry or redirect is allowed.
 Use Linux with Python 3.12, project dependencies including the recovery extra
 for cryptography, a C++11 compiler, Mbed TLS 3.6 development files, nginx
 with TLS and ArduinoJson 7.2.1. Set `ARDUINOJSON_SRC` to its `src` directory.
-Set `NGINX_BIN` if nginx is outside PATH. Run from the repository root.
+Set `NGINX_BIN` if nginx is outside PATH. Use a regular user account.
+The harness keeps the PID and temporary request, proxy and module files under
+a disposable nginx prefix. It disables access logging and sends errors to
+stderr. The test needs no system nginx directories. Run from the repository root.
 
 ```sh
 cd firmware/gen4
@@ -78,6 +81,24 @@ candidate source in this change. GitHub Actions records each remote revision.
 | Authorization | Revocation returned 401 while the second reader retained a valid 200. Seven ingress checks covered route, method, query, body framing, duplicate credential and mixed identity. |
 | Controller | Zero simulated driver calls and unchanged controller fields across the TLS test. |
 | Hardware | Installed versions, station time, Manager trust, profile assignment, Wi-Fi recovery, RAM/stack headroom and physical LCD timing remain unverified. No evidence of valve position or flow. |
+
+## Workstation follow-up · 23 December 2026
+
+At 00:16 UTC on Ubuntu 24.04 under WSL, the unprivileged test at `b7261cf`
+stopped before the first handshake. The extracted Ubuntu nginx 1.24.0
+binary tried to create its body directory below a missing `/var/lib/nginx`.
+The private prefix alone did not override the packaged absolute paths.
+
+At 00:17 UTC the test configuration in this follow-up ran with the same
+unmodified binary, Python 3.12.3, Mbed TLS 3.6.6 and ArduinoJson 7.2.1.
+All 46 reader cases and seven ingress checks passed. There were zero driver
+calls and no controller changes. Neither system nginx directory existed
+before or after the run. No production proxy, firmware or Hub policy changed.
+
+The separate workstation check could not validate the installed Manager's
+issuer. It sent no HTTP request. A matching USB identifier supplies no proof
+of the installed image, assigned profile or visible screen. Those checks
+remain open.
 
 Keep this change in review. To withdraw it, revert the candidate on the
 review branch and discard the temporary test directory. No installed state

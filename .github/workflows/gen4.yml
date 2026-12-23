@@ -29,7 +29,6 @@ jobs:
           cd /tmp
           apt-get download nginx
           dpkg-deb -x nginx_*.deb /tmp/gateway
-          mkdir -p /var/lib/nginx /var/log/nginx
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

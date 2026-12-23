@@ -85,9 +85,17 @@ def gateway(folder, nginx, upstream, root, *, tls12=False, **kwargs):
     ]:
         assert config.count(old) == 1
         config = config.replace(old, new)
+    # Distribution packages may hard-code /var paths even with a private -p.
+    # Keep every enabled module's temporary files inside this test's prefix.
+    build = subprocess.run([nginx, "-V"], capture_output=True, check=True, timeout=5)
+    flags = (build.stderr + build.stdout).split()
+    directives = ["access_log off;", "client_body_temp_path body;"]
+    for module in ("proxy", "fastcgi", "uwsgi", "scgi"):
+        if f"--without-http_{module}_module".encode() not in flags:
+            directives.append(f"{module}_temp_path {module};")
     (folder / "nginx.conf").write_text(
         "daemon off; master_process off; pid nginx.pid; error_log stderr crit;\n"
-        "events {}\nhttp {\n" + config + "}\n"
+        "events {}\nhttp {\n" + "\n".join(directives) + "\n" + config + "}\n"
     )
     args = [nginx, "-e", "stderr", "-p", str(folder), "-c", "nginx.conf"]
     subprocess.run([*args, "-t", "-q"], check=True, timeout=5)
