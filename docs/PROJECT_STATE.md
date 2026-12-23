@@ -23,6 +23,23 @@ are backed by the redacted
 [commissioning record](evidence/2026-09-30-commissioning-observations.md), which
 was transcribed from operator-supplied output and is not a live-host attestation.
 
+## Gen4 workstation test — 2026-12-23
+
+The [WSL follow-up](evidence/G4-Gen4-Hub-TLS.md) records an unprivileged
+rerun after isolating nginx temporary paths in the test harness. Both
+readers passed through the local TLS gateway with zero simulated driver
+calls. Trust for the installed Manager, the live profile and the physical
+display remain unverified. No device change was made.
+
+## Gen4 TLS review candidate — 2026-12-21
+
+[Isolated TLS evidence](evidence/G4-Gen4-Hub-TLS.md) follows the HTTP
+baseline in PR #29 at `2a01051`. Both C++ readers and their LCD text functions
+ran against a temporary TLS gateway and simulated Hub. The observer made
+zero driver calls. Controller policy, paired outputs and the legacy gateway
+remain unchanged. The review listener binds only to loopback. Installed
+gateway, clock, Manager trust, profile, Wi-Fi and physical LCD are unverified.
+
 ## Source reconciliation — 2026-12-20
 
 PR #25 includes all commits from #24 through `38504d0`. The published tag

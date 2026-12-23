@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from math import ceil, isfinite
+from math import ceil, floor, isfinite
 from threading import Event, RLock, Thread
 from time import monotonic
 from uuid import uuid4
@@ -67,6 +67,15 @@ class ControlStatus:
     last_receipt: ActuatorReceipt | None
 
 
+@dataclass(frozen=True, slots=True)
+class ControlObservation:
+    mode: ControlMode
+    decision: Decision
+    remaining_seconds: int
+    decision_age_ms: int
+    valid_for_ms: int
+
+
 class ControlService:
     """Coordinates safety policy, persistent weather, and one paired actuator."""
 
@@ -101,6 +110,8 @@ class ControlService:
         self._last_decision = Decision(
             ControllerState.STARTING, ActuatorCommand.DRAIN, "starting"
         )
+        self._decision_published_at: float | None = None
+        self._publication_high_water: float | None = None
         self._last_reading: TemperatureReading | None = None
         self._last_receipt: ActuatorReceipt | None = None
         self._last_command: ActuatorCommand | None = None
@@ -358,6 +369,59 @@ class ControlService:
                 return None
             return snapshot
 
+    def observe_display(self) -> ControlObservation | None:
+        """Copy the controller decision at this instant. Only control paths expire it."""
+        with self._lock:
+            decision = self._last_decision
+            if (
+                self._state in (ControllerState.STARTING, ControllerState.FAULT)
+                or self._state is not decision.state
+                or self._last_command is not decision.command
+            ):
+                return None
+
+            now = self._observation_clock()
+            published = self._decision_published_at
+            if now is None or published is None or not 0 <= now - published < 45:
+                return None
+            age_ms = ceil((now - published) * 1000)
+            valid_ms = min(5000, 45000 - age_ms)
+            deadline = self._timed_shower_monotonic_deadline
+            duration = self._timed_shower_duration_s
+            remaining_seconds = 0
+            if self._state is ControllerState.TIMED_SHOWER:
+                if (
+                    decision.command is not ActuatorCommand.SUPPLY
+                    or deadline is None
+                    or duration is None
+                    or self._timed_shower_deadline is None
+                ):
+                    return None
+                remaining = deadline - now
+                if not 0 < remaining <= duration:
+                    return None
+                remaining_seconds = ceil(remaining)
+                valid_ms = min(valid_ms, floor(remaining * 1000))
+            elif (
+                deadline is not None
+                or duration is not None
+                or self._timed_shower_deadline is not None
+            ):
+                return None
+            if valid_ms < 1:
+                return None
+            return ControlObservation(self._mode, decision, remaining_seconds, age_ms, valid_ms)
+
+    def _observation_clock(self) -> float | None:
+        # A telemetry failure must never interrupt a control publication.
+        try:
+            now = self._monotonic_clock()
+            if type(now) in (float, int) and isfinite(now) and now >= 0:
+                return now
+        except Exception:  # noqa: BLE001 - injected clock failures affect telemetry only.
+            return None
+        return None
+
     def status(self, *, expire_timer: bool = True) -> ControlStatus:
         with self._lock:
             remaining_seconds = 0
@@ -591,6 +655,14 @@ class ControlService:
             return self._last_decision
         self._state = decision.state
         self._last_decision = decision
+        published = self._observation_clock()
+        if published is not None and (
+            self._publication_high_water is None or published >= self._publication_high_water
+        ):
+            self._publication_high_water = published
+            self._decision_published_at = published
+        else:
+            self._decision_published_at = None
         self._record_shower_transition(decision, operation=history_operation)
         return self._last_decision
 

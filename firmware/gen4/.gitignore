@@ -1,0 +1,3 @@
+.pio/
+include/secrets.h
+include/hub_trust.h

@@ -10,6 +10,7 @@ from time import monotonic
 from typing import Annotated, NoReturn, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
@@ -28,6 +29,12 @@ from freeze_protect.api.auth import (
     build_display_guard,
     build_weather_guard,
     require_confirmation,
+)
+from freeze_protect.api.display_observation import display_observation_payload
+from freeze_protect.api.gen4_readers import (
+    OBSERVATION_PATH,
+    Gen4ReaderBoundary,
+    build_gen4_guard,
 )
 from freeze_protect.api.weather import (
     action_input,
@@ -128,6 +135,7 @@ def create_app(
     display_token: str | None,
     development_mode: bool,
     *,
+    gen4_readers_file: Path | None = None,
     weather_settings_token: str | None = None,
     control_mode: ControlMode = ControlMode.SAFE_DRAIN,
     node_red_url: str | None = None,
@@ -219,6 +227,9 @@ def create_app(
     control_loop = PeriodicControlLoop(service)
     require_admin = build_admin_guard(admin_token)
     require_display = build_display_guard(display_token)
+    require_gen4_reader = build_gen4_guard(
+        gen4_readers_file, admin_token, display_token, weather_settings_token, node_red_token
+    )
     # A reused credential cannot grant an additional scope.
     scoped_weather_token = (
         weather_settings_token
@@ -331,6 +342,7 @@ def create_app(
                             weather_worker.stop()
 
     app = FastAPI(title="RPi Freeze Protect", version="1.4.0", lifespan=lifespan)
+    app.add_middleware(Gen4ReaderBoundary)
     app.state.control_service = service
     app.state.relay_driver = actuator_driver
     app.state.temperature_source = temperature_source
@@ -407,6 +419,20 @@ def create_app(
     ) -> dict[str, object]:
         require_confirmation(x_confirm_command, "CLEAR_FAULT")
         return _decision_or_conflict(service.clear_fault())
+
+    @app.get(OBSERVATION_PATH)
+    def gen4_observation(request_id: str = Depends(require_gen4_reader)) -> JSONResponse:
+        observation = service.observe_display()
+        payload = display_observation_payload(observation)
+        headers = {"Cache-Control": "no-store"}
+        if observation is None or payload is None:
+            raise HTTPException(503, "observation unavailable", headers=headers)
+        payload.update(
+            request_id=request_id,
+            decision_age_ms=observation.decision_age_ms,
+            valid_for_ms=observation.valid_for_ms,
+        )
+        return JSONResponse(payload, headers=headers)
 
     @app.get("/api/v1/display/status")
     def display_status(
